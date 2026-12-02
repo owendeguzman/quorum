@@ -1,0 +1,233 @@
+/* The door panel: a dark, calm kiosk screen sized for a tablet, readable from a few metres. The state is
+   carried by the badge's word and a coloured dot, not by flooding the screen with green or red. */
+
+.panel {
+  --p-bg: #0e1218;
+  --p-raised: #151a22;
+  --p-line: #232a34;
+  --p-ink: #eef1f4;
+  --p-muted: #9aa4b1;
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: clamp(20px, 4vw, 44px) clamp(20px, 4vw, 52px);
+  background: var(--p-bg);
+  color: var(--p-ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 28px 48px;
+}
+.panel-head {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+}
+.panel-room {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.panel-room h1 {
+  font-size: 36px;
+}
+.panel-room span,
+.panel-later p,
+.panel-meeting span {
+  color: var(--p-muted);
+  font-size: 18px;
+}
+.panel-clock {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.panel-status {
+  display: flex;
+  gap: 40px;
+  align-items: center;
+  min-width: 0;
+}
+.panel-words {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.panel-badge {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 10px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.panel-badge span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.panel-free .panel-badge {
+  background: #17301f;
+  color: #6fd39e;
+}
+.panel-soon .panel-badge {
+  background: #1e2a45;
+  color: #a9bdf2;
+}
+.panel-busy .panel-badge {
+  background: #2a2f37;
+  color: #d5dae0;
+}
+.panel-waiting .panel-badge {
+  background: #3a2a10;
+  color: #f2b451;
+}
+.panel-words h2 {
+  font-size: clamp(40px, 6vw, 64px);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+}
+.panel-meeting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.panel-meeting strong {
+  font-size: 24px;
+  font-weight: 500;
+}
+.panel-note {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #17301f;
+  color: #bdebcf;
+  font-size: 16px;
+}
+.ring {
+  position: relative;
+  width: 220px;
+  height: 220px;
+  flex: none;
+}
+.ring-track {
+  fill: none;
+  stroke: #2a2f37;
+  stroke-width: 12;
+}
+.ring-value {
+  fill: none;
+  stroke: #f2a93b;
+  stroke-width: 12;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear;
+}
+.ring-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.ring-text strong {
+  font-family: var(--display);
+  font-size: 44px;
+  font-variant-numeric: tabular-nums;
+}
+.ring-text span {
+  font-size: 15px;
+  color: var(--p-muted);
+}
+.panel-later {
+  background: var(--p-raised);
+  border: 1px solid var(--p-line);
+  border-radius: 20px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.panel-later h2 {
+  font-family: var(--sans);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--p-muted);
+}
+.panel-later ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel-later li {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--p-line);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.panel-back {
+  margin-top: auto;
+  color: var(--p-muted);
+  font-size: 14px;
+}
+.panel-back:hover {
+  color: var(--p-ink);
+}
+.panel-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.p-btn {
+  min-height: 72px;
+  padding: 14px 28px;
+  border-radius: 16px;
+  border: 1px solid #3a4350;
+  background: var(--p-raised);
+  color: var(--p-ink);
+  font-size: 20px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.p-btn:hover {
+  border-color: var(--p-muted);
+}
+.p-primary {
+  background: var(--p-ink);
+  border-color: var(--p-ink);
+  color: var(--p-bg);
+  font-weight: 600;
+}
+.p-primary:hover {
+  background: #ffffff;
+}
+.panel :focus-visible {
+  outline: 3px solid #a9bdf2;
+  outline-offset: 3px;
+}
+
+@media (max-width: 820px) {
+  .panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panel-status {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

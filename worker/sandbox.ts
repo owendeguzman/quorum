@@ -1,0 +1,145 @@
+import { DurableObject } from "cloudflare:workers";
+import { applyActions, check, type Action, type Check, type StoredAction } from "../shared/actions";
+import type { ServerMessage } from "../shared/messages";
+import { DEMO_SEED, generateWeek, type Booking } from "../shared/schedule";
+import { SPEEDS, START_WORK, weekMinuteFromWork, withSpeed, workNow, type OfficeClock } from "../shared/time";
+
+/** A sandbox is wiped and starts fresh after a day, so the demo never fills up with old visits. */
+const SANDBOX_LIFETIME_MS = 24 * 60 * 60 * 1000;
+/** Enough for a long demo session; stops anyone filling storage. */
+const MAX_ACTIONS = 300;
+const DEFAULT_SPEED = 10;
+
+/**
+ * One visitor's demo office. It stores only what the visitor did (bookings, check-ins…) and the office
+ * clock; the simulated week itself is regenerated from the seed whenever it's needed.
+ *
+ * Every open screen (the map, a door panel in another tab) keeps a WebSocket to this object, and every
+ * change is pushed to all of them. The sockets use Cloudflare's hibernation API, so an idle sandbox costs
+ * nothing while the screens stay connected.
+ */
+export class Sandbox extends DurableObject<Env> {
+  private week: Booking[] = generateWeek(DEMO_SEED);
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS actions (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL);
+    `);
+  }
+
+  // ---------- state ----------
+
+  private meta(key: string): string | null {
+    const row = this.ctx.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = ?", key).toArray()[0];
+    return row?.value ?? null;
+  }
+
+  private setMeta(key: string, value: string) {
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", key, value);
+  }
+
+  private clock(): OfficeClock {
+    const stored = this.meta("clock");
+    return stored ? (JSON.parse(stored) as OfficeClock) : this.freshClock();
+  }
+
+  private freshClock(): OfficeClock {
+    return { anchorRealMs: Date.now(), anchorWork: START_WORK, speed: DEFAULT_SPEED };
+  }
+
+  private actions(): StoredAction[] {
+    return this.ctx.storage.sql
+      .exec<{ json: string }>("SELECT json FROM actions ORDER BY seq")
+      .toArray()
+      .map((row) => JSON.parse(row.json) as StoredAction);
+  }
+
+  /** Starts the sandbox on first use, and wipes it once it's a day old. */
+  private ensureFresh() {
+    const created = Number(this.meta("createdAt") ?? 0);
+    if (created && Date.now() - created < SANDBOX_LIFETIME_MS) return;
+    this.ctx.storage.sql.exec("DELETE FROM actions");
+    this.setMeta("createdAt", String(Date.now()));
+    this.setMeta("clock", JSON.stringify(this.freshClock()));
+  }
+
+  private snapshot(): ServerMessage {
+    return { type: "snapshot", clock: this.clock(), actions: this.actions(), serverNow: Date.now() };
+  }
+
+  private broadcast(message: ServerMessage) {
+    const text = JSON.stringify(message);
+    for (const socket of this.ctx.getWebSockets()) {
+      try {
+        socket.send(text);
+      } catch {
+        // A socket that closed mid-send; it's cleaned up by the runtime
+      }
+    }
+  }
+
+  // ---------- called by the Worker ----------
+
+  async state(): Promise<ServerMessage> {
+    this.ensureFresh();
+    return this.snapshot();
+  }
+
+  async act(action: Action): Promise<Check> {
+    this.ensureFresh();
+    const actions = this.actions();
+    if (actions.length >= MAX_ACTIONS)
+      return { ok: false, reason: "This demo office is full. Reset it to start again." };
+
+    const now = Date.now();
+    const t = weekMinuteFromWork(workNow(this.clock(), now));
+    const bookings = applyActions(this.week, actions);
+    const result = check(action, bookings, t);
+    if (!result.ok) return result;
+
+    const stored: StoredAction = {
+      ...action,
+      at: t,
+      ...(action.type === "book" ? { id: `you-${actions.length + 1}` } : {}),
+    };
+    this.ctx.storage.sql.exec("INSERT INTO actions (json) VALUES (?)", JSON.stringify(stored));
+    this.broadcast({ type: "action", action: stored, serverNow: now });
+    return result;
+  }
+
+  async setSpeed(speed: number): Promise<Check> {
+    if (!(SPEEDS as readonly number[]).includes(speed)) return { ok: false, reason: "Unknown speed." };
+    this.ensureFresh();
+    const clock = withSpeed(this.clock(), speed, Date.now());
+    this.setMeta("clock", JSON.stringify(clock));
+    this.broadcast({ type: "clock", clock, serverNow: Date.now() });
+    return { ok: true };
+  }
+
+  async reset(): Promise<void> {
+    this.setMeta("createdAt", "0");
+    this.ensureFresh();
+    this.broadcast(this.snapshot());
+  }
+
+  /** Opens a live connection for a screen; it gets the full state straight away, then every change. */
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
+    this.ensureFresh();
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    server.send(JSON.stringify(this.snapshot()));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
+    // Screens only listen; the one message they send is a keep-alive
+    if (message === "ping") socket.send(JSON.stringify({ type: "pong" }));
+  }
+
+  async webSocketClose(socket: WebSocket, code: number) {
+    socket.close(code, "closing");
+  }
+}
