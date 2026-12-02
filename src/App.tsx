@@ -2,27 +2,50 @@ import { useEffect } from "react";
 import { roomById } from "../shared/office";
 import { Header } from "./components/Header";
 import { navigate, useRoute } from "./lib/route";
+import { useSession, type Session, type SessionApi } from "./lib/session";
 import { useOffice } from "./lib/useOffice";
 import { useToast } from "./lib/useToast";
+import { FacilitiesPage } from "./pages/FacilitiesPage";
 import { OfficePage } from "./pages/OfficePage";
 import { PanelPage } from "./pages/PanelPage";
 import { PanelsPage } from "./pages/PanelsPage";
+import { SignInPage } from "./pages/SignInPage";
 
-/** One live office, shown as the map, a list of door panels, or one door panel full screen. */
+/** Sign in first (or try the demo), then the office. */
 export function App() {
+  const auth = useSession();
+  if (auth.loading)
+    return (
+      <p className="muted" style={{ padding: 40 }}>
+        Opening Quorum…
+      </p>
+    );
+  if (!auth.session) return <SignInPage auth={auth} />;
+  return <OfficeApp session={auth.session} auth={auth} />;
+}
+
+/** One live office, shown as the map, the door panels, or the facilities numbers. */
+function OfficeApp({ session, auth }: { session: Session; auth: SessionApi }) {
   const path = useRoute();
   const office = useOffice();
   const toast = useToast();
 
   useEffect(() => {
-    if (path === "/") navigate("/office");
-  }, [path]);
+    if (path === "/" || (path === "/facilities" && session.role !== "facilities")) navigate("/office");
+  }, [path, session.role]);
 
   const panelRoom = path.match(/^\/panel\/([a-z]+)$/)?.[1];
   const room = panelRoom ? roomById(panelRoom) : undefined;
 
   useEffect(() => {
-    document.title = room ? `${room.name} · Quorum` : path === "/panels" ? "Door panels · Quorum" : "Office · Quorum";
+    const page = room
+      ? room.name
+      : path === "/panels"
+        ? "Door panels"
+        : path === "/facilities"
+          ? "Facilities"
+          : "Office";
+    document.title = `${page} · Quorum`;
   }, [room, path]);
 
   if (!office.ready)
@@ -32,28 +55,32 @@ export function App() {
       </p>
     );
 
+  const toastView = toast.message && (
+    <div className="toast" role="status">
+      {toast.message}
+    </div>
+  );
+
   // A door panel is a full-screen kiosk: no header
   if (room)
     return (
       <>
         <PanelPage office={office} room={room} notify={toast.show} />
-        {toast.message && (
-          <div className="toast" role="status">
-            {toast.message}
-          </div>
-        )}
+        {toastView}
       </>
     );
 
   return (
     <>
-      <Header office={office} path={path} />
-      {path === "/panels" ? <PanelsPage office={office} /> : <OfficePage office={office} notify={toast.show} />}
-      {toast.message && (
-        <div className="toast" role="status">
-          {toast.message}
-        </div>
+      <Header office={office} path={path} session={session} onSignOut={auth.signOut} />
+      {path === "/panels" ? (
+        <PanelsPage office={office} />
+      ) : path === "/facilities" && session.role === "facilities" ? (
+        <FacilitiesPage office={office} notify={toast.show} />
+      ) : (
+        <OfficePage office={office} notify={toast.show} />
       )}
+      {toastView}
     </>
   );
 }

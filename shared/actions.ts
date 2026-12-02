@@ -17,7 +17,7 @@ export type Action =
   | { type: "cancel"; bookingId: string };
 
 /** An action as stored: stamped with the office time it happened (week minutes) and, for a booking, its id. */
-export type StoredAction = Action & { at: number; id?: string };
+export type StoredAction = Action & { at: number; id?: string; by?: string };
 
 export const BOOKING_LENGTHS = [15, 30, 60];
 const EXTEND_BY = 15;
@@ -97,6 +97,7 @@ export function applyActions(week: Booking[], actions: StoredAction[]): Booking[
         id: a.id ?? `you-${start}-${a.roomId}`,
         roomId: a.roomId,
         organizerId: YOU.id,
+        organizerName: a.by,
         title: a.title?.trim().slice(0, 60) || "Booked by you",
         start,
         end: start + a.minutes,

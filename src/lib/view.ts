@@ -118,4 +118,5 @@ export function bookingNote(b: Booking, now: number): string {
 export const todayFor = (bookings: Booking[], roomId: string, now: number) =>
   bookingsFor(bookings, roomId).filter((b) => dayOf(b.start) === dayOf(now) && !isCancelled(b));
 
-export const organizerName = (b: Booking) => (b.private ? "" : (personById(b.organizerId)?.name ?? ""));
+export const organizerName = (b: Booking) =>
+  b.private ? "" : (b.organizerName ?? personById(b.organizerId)?.name ?? "");

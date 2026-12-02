@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { applyActions, check, type Action, type Check, type StoredAction } from "../shared/actions";
 import type { ServerMessage } from "../shared/messages";
 import { DEMO_SEED, generateWeek, type Booking } from "../shared/schedule";
+import { facilitiesStats, type FacilitiesStats, type Period } from "../shared/stats";
 import { SPEEDS, START_WORK, weekMinuteFromWork, withSpeed, workNow, type OfficeClock } from "../shared/time";
 
 /** A sandbox is wiped and starts fresh after a day, so the demo never fills up with old visits. */
@@ -9,6 +10,7 @@ const SANDBOX_LIFETIME_MS = 24 * 60 * 60 * 1000;
 /** Enough for a long demo session; stops anyone filling storage. */
 const MAX_ACTIONS = 300;
 const DEFAULT_SPEED = 10;
+const DEFAULT_HOURLY_COST = 450;
 
 /**
  * One visitor's demo office. It stores only what the visitor did (bookings, check-ins…) and the office
@@ -87,7 +89,32 @@ export class Sandbox extends DurableObject<Env> {
     return this.snapshot();
   }
 
-  async act(action: Action): Promise<Check> {
+  /** The current bookings and office time. */
+  private present() {
+    const t = weekMinuteFromWork(workNow(this.clock(), Date.now()));
+    return { t, bookings: applyActions(this.week, this.actions()) };
+  }
+
+  async stats(period: Period): Promise<FacilitiesStats & { hourlyCost: number }> {
+    this.ensureFresh();
+    const { t, bookings } = this.present();
+    return { ...facilitiesStats(bookings, t, period), hourlyCost: this.hourlyCost() };
+  }
+
+  /** What an hour of one person's time costs, for meeting costs. Set by facilities. */
+  hourlyCost(): number {
+    return Number(this.meta("hourlyCost") ?? DEFAULT_HOURLY_COST);
+  }
+
+  async setHourlyCost(kr: number): Promise<Check> {
+    if (!Number.isInteger(kr) || kr < 100 || kr > 5000)
+      return { ok: false, reason: "Use a whole number from 100 to 5000 kr." };
+    this.setMeta("hourlyCost", String(kr));
+    return { ok: true };
+  }
+
+  /** Does an action, checked against the rules. `by` is the signed-in person's name, kept on bookings. */
+  async act(action: Action, by: string): Promise<Check> {
     this.ensureFresh();
     const actions = this.actions();
     if (actions.length >= MAX_ACTIONS)
@@ -102,7 +129,7 @@ export class Sandbox extends DurableObject<Env> {
     const stored: StoredAction = {
       ...action,
       at: t,
-      ...(action.type === "book" ? { id: `you-${actions.length + 1}` } : {}),
+      ...(action.type === "book" ? { id: `you-${actions.length + 1}`, by: by.slice(0, 60) } : {}),
     };
     this.ctx.storage.sql.exec("INSERT INTO actions (json) VALUES (?)", JSON.stringify(stored));
     this.broadcast({ type: "action", action: stored, serverNow: now });

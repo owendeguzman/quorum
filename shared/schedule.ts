@@ -13,6 +13,8 @@ export interface Booking {
   id: string;
   roomId: string;
   organizerId: string;
+  /** For bookings made by a visitor: the name of the signed-in person. */
+  organizerName?: string;
   title: string;
   start: number;
   end: number;

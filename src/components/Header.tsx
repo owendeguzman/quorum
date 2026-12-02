@@ -1,16 +1,28 @@
-import { YOU } from "../../shared/office";
 import { dayTime, SPEEDS } from "../../shared/time";
 import { link } from "../lib/route";
+import { ROLE_LABEL, type Session } from "../lib/session";
 import type { Office } from "../lib/useOffice";
 
 const SPEED_LABEL: Record<number, string> = { 0: "Pause", 1: "1×", 10: "10×", 60: "60×" };
 
 /** The top bar: where you are, the office clock and its speed, and who you are in the demo. */
-export function Header({ office, path }: { office: Office; path: string }) {
-  const initials = YOU.name
+export function Header({
+  office,
+  path,
+  session,
+  onSignOut,
+}: {
+  office: Office;
+  path: string;
+  session: Session;
+  onSignOut: () => void;
+}) {
+  const initials = session.name
     .split(" ")
     .map((part) => part[0])
-    .join("");
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
   return (
     <header className="header">
       <div className="brand">
@@ -26,6 +38,11 @@ export function Header({ office, path }: { office: Office; path: string }) {
         <a {...link("/panels")} aria-current={path === "/panels" ? "page" : undefined}>
           Door panels
         </a>
+        {session.role === "facilities" && (
+          <a {...link("/facilities")} aria-current={path === "/facilities" ? "page" : undefined}>
+            Facilities
+          </a>
+        )}
       </nav>
       <div className="header-end">
         {!office.connected && <span className="offline">Reconnecting…</span>}
@@ -47,11 +64,19 @@ export function Header({ office, path }: { office: Office; path: string }) {
         <button type="button" className="btn btn-small" onClick={() => office.reset()}>
           Reset demo
         </button>
-        <span className="you">
-          <span className="avatar" aria-hidden="true">
-            {initials}
+        <span className="user-menu">
+          <span className="you">
+            <span className="avatar" aria-hidden="true">
+              {initials}
+            </span>
+            <span>
+              {session.name} · {ROLE_LABEL[session.role]}
+              {session.demo && <span className="muted"> (demo)</span>}
+            </span>
           </span>
-          {YOU.name} · {YOU.team}
+          <button type="button" className="btn btn-small" onClick={onSignOut}>
+            Sign out
+          </button>
         </span>
       </div>
     </header>

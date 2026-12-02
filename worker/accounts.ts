@@ -1,0 +1,155 @@
+import { DurableObject } from "cloudflare:workers";
+import { checkSignUp, hashPassword, hashToken, randomHex, verifyPassword } from "./password";
+
+export type Role = "employee" | "facilities";
+
+export interface Session {
+  name: string;
+  role: Role;
+  /** True for the one-click demo sessions, which belong to no account. */
+  demo: boolean;
+  email: string | null;
+}
+
+const SESSION_DAYS = 7;
+const MAX_FAILED_LOGINS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+
+/** The demo people you can try the app as, without an account. */
+export const DEMO_PEOPLE: Record<Role, { name: string }> = {
+  employee: { name: "Maja Holm" },
+  facilities: { name: "Jonas Berg" },
+};
+
+type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+/**
+ * Accounts and sessions, in one Durable Object with SQLite.
+ *
+ * - New accounts are employees; the facilities role is given by an admin (in the demo, through the
+ *   one-click "Try as facilities manager").
+ * - Session tokens are random and stored only as a hash.
+ * - Five wrong passwords lock an email out for 15 minutes, and the answer is the same whether or not the
+ *   email exists, so the sign-in form can't be used to find out who has an account.
+ */
+export class Accounts extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        password TEXT NOT NULL,
+        role TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        demo INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS failed_logins (
+        email TEXT PRIMARY KEY,
+        count INTEGER NOT NULL,
+        first_at INTEGER NOT NULL
+      );
+    `);
+  }
+
+  private async startSession(fields: { userId: string | null; name: string; role: Role; demo: boolean }) {
+    const token = randomHex(32);
+    const expires = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO sessions (token_hash, user_id, name, role, demo, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+      await hashToken(token),
+      fields.userId,
+      fields.name,
+      fields.role,
+      fields.demo ? 1 : 0,
+      expires,
+    );
+    // Housekeeping: drop expired sessions now and then
+    this.ctx.storage.sql.exec("DELETE FROM sessions WHERE expires_at < ?", Date.now());
+    return token;
+  }
+
+  async signUp(input: unknown): Promise<Result<string>> {
+    const checked = checkSignUp(input);
+    if (!checked.ok) return checked;
+    const { name, email, password } = checked.value;
+    const exists = this.ctx.storage.sql.exec("SELECT 1 FROM users WHERE email = ?", email).toArray().length > 0;
+    if (exists) return { ok: false, reason: "There's already an account with that email. Sign in instead." };
+    const id = randomHex(12);
+    this.ctx.storage.sql.exec(
+      "INSERT INTO users (id, email, name, password, role, created_at) VALUES (?, ?, ?, ?, 'employee', ?)",
+      id,
+      email,
+      name,
+      await hashPassword(password),
+      Date.now(),
+    );
+    return { ok: true, value: await this.startSession({ userId: id, name, role: "employee", demo: false }) };
+  }
+
+  async signIn(input: unknown): Promise<Result<string>> {
+    const body = (input ?? {}) as Record<string, unknown>;
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase().slice(0, 254) : "";
+    const password = typeof body.password === "string" ? body.password.slice(0, 200) : "";
+    const wrong: Result<string> = { ok: false, reason: "That email and password don't match." };
+    if (!email || !password) return wrong;
+
+    const failed = this.ctx.storage.sql
+      .exec<{ count: number; first_at: number }>("SELECT count, first_at FROM failed_logins WHERE email = ?", email)
+      .toArray()[0];
+    if (failed && failed.count >= MAX_FAILED_LOGINS && Date.now() - failed.first_at < LOCKOUT_MS)
+      return { ok: false, reason: "Too many attempts. Try again in 15 minutes." };
+
+    const user = this.ctx.storage.sql
+      .exec<{ id: string; name: string; password: string; role: Role }>(
+        "SELECT id, name, password, role FROM users WHERE email = ?",
+        email,
+      )
+      .toArray()[0];
+    // Hash even when there's no such user, so both cases take the same time
+    const matches = await verifyPassword(password, user?.password ?? "pbkdf2$100000$00$00");
+    if (!user || !matches) {
+      const fresh = !failed || Date.now() - failed.first_at >= LOCKOUT_MS;
+      this.ctx.storage.sql.exec(
+        "INSERT OR REPLACE INTO failed_logins (email, count, first_at) VALUES (?, ?, ?)",
+        email,
+        fresh ? 1 : failed.count + 1,
+        fresh ? Date.now() : failed.first_at,
+      );
+      return wrong;
+    }
+    this.ctx.storage.sql.exec("DELETE FROM failed_logins WHERE email = ?", email);
+    return {
+      ok: true,
+      value: await this.startSession({ userId: user.id, name: user.name, role: user.role, demo: false }),
+    };
+  }
+
+  async demo(role: Role): Promise<string> {
+    return this.startSession({ userId: null, name: DEMO_PEOPLE[role].name, role, demo: true });
+  }
+
+  async session(token: string): Promise<Session | null> {
+    const row = this.ctx.storage.sql
+      .exec<{ name: string; role: Role; demo: number; expires_at: number; email: string | null }>(
+        `SELECT s.name, s.role, s.demo, s.expires_at, u.email FROM sessions s
+         LEFT JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
+        await hashToken(token),
+      )
+      .toArray()[0];
+    if (!row || row.expires_at < Date.now()) return null;
+    return { name: row.name, role: row.role, demo: row.demo === 1, email: row.email };
+  }
+
+  async signOut(token: string): Promise<void> {
+    this.ctx.storage.sql.exec("DELETE FROM sessions WHERE token_hash = ?", await hashToken(token));
+  }
+}
