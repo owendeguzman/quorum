@@ -2,25 +2,27 @@
    every state also has a word, so nothing depends on colour alone. */
 
 :root {
-  --ground: #f3f4f6;
-  --surface: #ffffff;
-  --line: #e3e6ea;
-  --line-strong: #d5dae0;
+  /* Softer than paper-white: a mid-grey ground and off-white cards, so nothing glares */
+  --ground: #d4d9df;
+  --surface: #eaedf0;
+  --surface-2: #dfe3e8;
+  --line: #c8cfd7;
+  --line-strong: #b3bbc5;
   --ink: #121820;
   --ink-2: #2a323c;
-  --muted: #5a6472;
+  --muted: #515b68;
   --action: #2f5bd3;
   --action-ink: #1d3c91;
-  --action-tint: #e4ebfb;
+  --action-tint: #d6dff3;
 
   --free: #157347;
   --free-ink: #0f4f31;
-  --free-tint: #e3f4ea;
+  --free-tint: #d3e8da;
   --busy: #8a94a3;
-  --busy-tint: #e7eaee;
+  --busy-tint: #d9dee4;
   --waiting: #b26b00;
   --waiting-ink: #7a4600;
-  --waiting-tint: #fcefd9;
+  --waiting-tint: #f1e0c2;
 
   --radius: 14px;
   --display: "Space Grotesk", Inter, system-ui, sans-serif;
@@ -117,7 +119,7 @@ h3 {
   display: flex;
   padding: 3px;
   gap: 2px;
-  background: #eef0f3;
+  background: var(--surface-2);
   border-radius: 9px;
 }
 .segmented button {
@@ -199,7 +201,7 @@ h3 {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: #dce4f8;
+  background: var(--action-tint);
   color: var(--action-ink);
   display: grid;
   place-items: center;
@@ -285,8 +287,8 @@ h3 {
   margin: 0 auto;
   border: 2px solid var(--ink-2);
   border-radius: 6px;
-  background-color: #fafbfc;
-  background-image: linear-gradient(#eef0f3 1px, transparent 1px), linear-gradient(90deg, #eef0f3 1px, transparent 1px);
+  background-color: #e2e6ea;
+  background-image: linear-gradient(#d8dde3 1px, transparent 1px), linear-gradient(90deg, #d8dde3 1px, transparent 1px);
   background-size: 20px 20px;
 }
 .plan-label {
@@ -294,13 +296,13 @@ h3 {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #8a94a3;
+  color: #6b7583;
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .plan-area {
-  border: 1.5px dashed #c9cfd6;
+  border: 1.5px dashed #b4bcc6;
   border-radius: 6px;
 }
 .room {
@@ -416,7 +418,7 @@ h3 {
   align-items: baseline;
   padding: 8px 12px;
   border-radius: 8px;
-  background: #f6f7f9;
+  background: var(--surface-2);
 }
 .slot.now {
   background: var(--action-tint);
@@ -506,8 +508,8 @@ h3 {
   color: rgb(255 255 255 / 0.85);
 }
 .mine-card .btn {
-  background: #fff;
-  border-color: #fff;
+  background: var(--surface);
+  border-color: var(--surface);
   color: var(--action-ink);
   font-weight: 600;
 }
