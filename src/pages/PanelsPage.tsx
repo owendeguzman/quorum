@@ -29,21 +29,21 @@ export function PanelsPage({ office }: { office: Office }) {
           width: "100%",
         }}
       >
-        {views.map((v) => (
-          <li key={v.room.id}>
+        {views.map((roomView) => (
+          <li key={roomView.room.id}>
             <a
-              {...link(`/panel/${v.room.id}`)}
+              {...link(`/panel/${roomView.room.id}`)}
               className="card"
               style={{ textDecoration: "none", color: "inherit", gap: 8, height: "100%" }}
             >
               <span style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <strong style={{ fontFamily: "var(--display)", fontSize: 18 }}>{v.room.name}</strong>
+                <strong style={{ fontFamily: "var(--display)", fontSize: 18 }}>{roomView.room.name}</strong>
                 <span className="muted" style={{ fontSize: 13 }}>
-                  {v.room.capacity} seats
+                  {roomView.room.capacity} seats
                 </span>
               </span>
-              <span className={`badge look-${v.look}`}>{LOOK_LABEL[v.look]}</span>
-              <span style={{ fontSize: 13, color: "var(--ink-2)" }}>{v.line}</span>
+              <span className={`badge look-${roomView.look}`}>{LOOK_LABEL[roomView.look]}</span>
+              <span style={{ fontSize: 13, color: "var(--ink-2)" }}>{roomView.line}</span>
             </a>
           </li>
         ))}

@@ -24,10 +24,13 @@ const EXTEND_BY = 15;
 const MAX_OWN_BOOKINGS = 3;
 
 export type Check = { ok: true } | { ok: false; reason: string };
-const no = (reason: string): Check => ({ ok: false, reason });
-const yes: Check = { ok: true };
+const refuse = (reason: string): Check => ({ ok: false, reason });
+const allowed: Check = { ok: true };
 
-/** Is the room taken at any point in [from, to)? Future bookings count in full; current ones until they end. */
+/**
+ * Is the room taken at any point in [from, to)? Future bookings count in full; current ones until their
+ * effective end, so a released ghost booking no longer blocks the room.
+ */
 function clashes(
   bookings: Booking[],
   roomId: string,
@@ -36,71 +39,88 @@ function clashes(
   ignoreId?: string,
 ): Booking | undefined {
   return bookings.find(
-    (b) => b.roomId === roomId && b.id !== ignoreId && !isCancelled(b) && b.start < to && from < effectiveEnd(b),
+    (booking) =>
+      booking.roomId === roomId &&
+      booking.id !== ignoreId &&
+      !isCancelled(booking) &&
+      booking.start < to &&
+      from < effectiveEnd(booking),
   );
 }
 
-/** Checks an action against the rules at office time `t`. */
-export function check(action: Action, bookings: Booking[], t: number): Check {
-  const minute = Math.floor(t);
-  const dayEnd = Math.floor(t / 1440) * 1440 + DAY_END;
+/** Checks an action against the rules at office time `now`. */
+export function check(action: Action, bookings: Booking[], now: number): Check {
+  // A new booking starts on the whole minute, so "book now" at 10:04:30 starts at 10:04
+  const startMinute = Math.floor(now);
+  const dayEnd = Math.floor(now / 1440) * 1440 + DAY_END;
 
   if (action.type === "book") {
-    if (!roomById(action.roomId)) return no("That room doesn't exist.");
-    if (!BOOKING_LENGTHS.includes(action.minutes)) return no("Book 15, 30 or 60 minutes.");
-    const end = minute + action.minutes;
-    if (end > dayEnd) return no("The office closes at 18:00.");
-    const clash = clashes(bookings, action.roomId, minute, end);
-    if (clash) return no(`It's booked from ${hhmm(clash.start)}.`);
-    const mine = bookings.filter((b) => b.source === "you" && !isCancelled(b) && effectiveEnd(b) > t);
-    if (mine.length >= MAX_OWN_BOOKINGS) return no(`You can hold at most ${MAX_OWN_BOOKINGS} bookings at a time.`);
-    return yes;
+    if (!roomById(action.roomId)) return refuse("That room doesn't exist.");
+    if (!BOOKING_LENGTHS.includes(action.minutes)) return refuse("Book 15, 30 or 60 minutes.");
+    const end = startMinute + action.minutes;
+    if (end > dayEnd) return refuse("The office closes at 18:00.");
+    const clash = clashes(bookings, action.roomId, startMinute, end);
+    if (clash) return refuse(`It's booked from ${hhmm(clash.start)}.`);
+    // Only bookings that haven't finished yet count towards the limit
+    const ownActive = bookings.filter(
+      (booking) => booking.source === "you" && !isCancelled(booking) && effectiveEnd(booking) > now,
+    );
+    if (ownActive.length >= MAX_OWN_BOOKINGS)
+      return refuse(`You can hold at most ${MAX_OWN_BOOKINGS} bookings at a time.`);
+    return allowed;
   }
 
-  const booking = bookings.find((b) => b.id === action.bookingId);
-  if (!booking || isCancelled(booking)) return no("That booking no longer exists.");
+  const booking = bookings.find((candidate) => candidate.id === action.bookingId);
+  if (!booking || isCancelled(booking)) return refuse("That booking no longer exists.");
 
   switch (action.type) {
     case "checkIn": {
-      if (booking.checkInAt !== null && booking.checkInAt <= t) return no("Already checked in.");
-      if (t < booking.start - CHECK_IN_OPENS) return no(`Check-in opens at ${hhmm(booking.start - CHECK_IN_OPENS)}.`);
-      if (t >= booking.start + RELEASE_AFTER || !isActiveAt(booking, Math.max(t, booking.start)))
-        return no("Too late: the room was released.");
-      return yes;
+      if (booking.checkInAt !== null && booking.checkInAt <= now) return refuse("Already checked in.");
+      if (now < booking.start - CHECK_IN_OPENS)
+        return refuse(`Check-in opens at ${hhmm(booking.start - CHECK_IN_OPENS)}.`);
+      // Too late once the release deadline has passed, or if the meeting was already ended or released.
+      // Checking in early (before the start) is judged as if it were the start time.
+      if (now >= booking.start + RELEASE_AFTER || !isActiveAt(booking, Math.max(now, booking.start)))
+        return refuse("Too late: the room was released.");
+      return allowed;
     }
     case "extend": {
-      if (!isActiveAt(booking, t)) return no("Only a meeting that's on now can be extended.");
+      if (!isActiveAt(booking, now)) return refuse("Only a meeting that's on now can be extended.");
       const newEnd = booking.end + EXTEND_BY;
-      if (newEnd > dayEnd) return no("The office closes at 18:00.");
+      if (newEnd > dayEnd) return refuse("The office closes at 18:00.");
       const clash = clashes(bookings, booking.roomId, booking.end, newEnd, booking.id);
-      if (clash) return no(`The room is booked from ${hhmm(clash.start)}.`);
-      return yes;
+      if (clash) return refuse(`The room is booked from ${hhmm(clash.start)}.`);
+      return allowed;
     }
     case "end":
     case "release":
-      return isActiveAt(booking, t) ? yes : no("Only a meeting that's on now can be ended.");
+      return isActiveAt(booking, now) ? allowed : refuse("Only a meeting that's on now can be ended.");
     case "cancel":
-      if (booking.source !== "you") return no("You can only cancel your own bookings.");
-      return t < booking.start ? yes : no("It has started. End it instead.");
+      if (booking.source !== "you") return refuse("You can only cancel your own bookings.");
+      return now < booking.start ? allowed : refuse("It has started. End it instead.");
   }
 }
 
-/** Applies stored actions to the simulated week, giving the bookings as they are now. */
+/**
+ * Applies stored actions to the simulated week, giving the bookings as they are now.
+ * Actions were already checked by the server when they happened, so they are applied without checking again.
+ */
 export function applyActions(week: Booking[], actions: StoredAction[]): Booking[] {
-  const bookings = week.map((b) => ({ ...b }));
-  const byId = new Map(bookings.map((b) => [b.id, b]));
+  // Copy the bookings so the generated week itself is never changed
+  const bookings = week.map((booking) => ({ ...booking }));
+  const byId = new Map(bookings.map((booking) => [booking.id, booking]));
 
-  for (const a of actions) {
-    if (a.type === "book") {
-      const start = Math.floor(a.at);
+  for (const action of actions) {
+    if (action.type === "book") {
+      const start = Math.floor(action.at);
       const booking: Booking = {
-        id: a.id ?? `you-${start}-${a.roomId}`,
-        roomId: a.roomId,
+        id: action.id ?? `you-${start}-${action.roomId}`,
+        roomId: action.roomId,
         organizerId: YOU.id,
-        organizerName: a.by,
-        title: a.title?.trim().slice(0, 60) || "Booked by you",
+        organizerName: action.by,
+        title: action.title?.trim().slice(0, 60) || "Booked by you",
         start,
-        end: start + a.minutes,
+        end: start + action.minutes,
         invitedIds: [YOU.id],
         attendeeIds: [YOU.id],
         private: false,
@@ -114,34 +134,43 @@ export function applyActions(week: Booking[], actions: StoredAction[]): Booking[
       byId.set(booking.id, booking);
       continue;
     }
-    const b = byId.get(a.bookingId);
-    if (!b) continue;
-    if (a.type === "checkIn") b.checkInAt = a.at;
-    if (a.type === "extend") b.end += EXTEND_BY;
-    if (a.type === "end" || a.type === "release") b.endedAt = a.at;
-    if (a.type === "cancel") b.cancelledAt = a.at;
+    const booking = byId.get(action.bookingId);
+    if (!booking) continue;
+    if (action.type === "checkIn") booking.checkInAt = action.at;
+    if (action.type === "extend") booking.end += EXTEND_BY;
+    if (action.type === "end" || action.type === "release") booking.endedAt = action.at;
+    if (action.type === "cancel") booking.cancelledAt = action.at;
     // A meeting ended or released before its simulated check-in: nobody checks in after all
-    if ((a.type === "end" || a.type === "release") && b.checkInAt !== null && b.checkInAt > a.at) b.checkInAt = null;
+    const endsMeeting = action.type === "end" || action.type === "release";
+    if (endsMeeting && booking.checkInAt !== null && booking.checkInAt > action.at) booking.checkInAt = null;
   }
-  return bookings.sort((x, y) => x.start - y.start);
+  return bookings.sort((earlier, later) => earlier.start - later.start);
 }
 
-/** Validates the shape of an action from the network. Returns null if it isn't one. */
+/**
+ * Validates the shape of an action from the network. Returns null if it isn't one.
+ * This only checks types and lengths; whether the action is allowed right now is up to `check`.
+ */
 export function parseAction(input: unknown): Action | null {
   if (typeof input !== "object" || input === null) return null;
-  const a = input as Record<string, unknown>;
-  const id = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 80;
-  switch (a.type) {
+  const fields = input as Record<string, unknown>;
+  const isId = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 80;
+  switch (fields.type) {
     case "book":
-      if (!id(a.roomId) || typeof a.minutes !== "number") return null;
-      if (a.title !== undefined && (typeof a.title !== "string" || a.title.length > 60)) return null;
-      return { type: "book", roomId: a.roomId as string, minutes: a.minutes, title: a.title as string | undefined };
+      if (!isId(fields.roomId) || typeof fields.minutes !== "number") return null;
+      if (fields.title !== undefined && (typeof fields.title !== "string" || fields.title.length > 60)) return null;
+      return {
+        type: "book",
+        roomId: fields.roomId as string,
+        minutes: fields.minutes,
+        title: fields.title as string | undefined,
+      };
     case "checkIn":
     case "extend":
     case "end":
     case "release":
     case "cancel":
-      return id(a.bookingId) ? { type: a.type, bookingId: a.bookingId as string } : null;
+      return isId(fields.bookingId) ? { type: fields.type, bookingId: fields.bookingId as string } : null;
     default:
       return null;
   }

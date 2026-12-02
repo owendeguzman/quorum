@@ -28,10 +28,12 @@ const PEOPLE_OPTIONS = [2, 4, 6, 8];
 /** The office floor live: the plan, the selected room's day, finding and booking a room, and your bookings. */
 export function OfficePage({ office, notify }: Props) {
   const { now, bookings } = office;
+  // Room id of the room shown in the detail card
   const [selected, setSelected] = useState("india");
   const [people, setPeople] = useState(4);
   const [needs, setNeeds] = useState<Equipment[]>(["Screen"]);
-  // On a phone the plan would be too small to read, so the list is the default there
+  // Scaled down to phone width the plan's text is too small to read or tap, so phones start on the list.
+  // Read once on first render: rotating the phone later doesn't switch the view under the user.
   const [layout, setLayout] = useState<"map" | "list">(() =>
     window.matchMedia("(max-width: 640px)").matches ? "list" : "map",
   );
@@ -39,6 +41,7 @@ export function OfficePage({ office, notify }: Props) {
   const views = useMemo(() => viewAll(bookings, now), [bookings, now]);
   const matches = useMemo(() => findRooms(views, people, needs), [views, people, needs]);
 
+  /** Sends an action to the server and shows its refusal reason, or the success message, as a toast. */
   async function run(action: Action, success?: string) {
     const result = await office.act(action);
     notify(result.ok ? (success ?? "Done.") : result.reason);
@@ -76,7 +79,7 @@ export function OfficePage({ office, notify }: Props) {
             <RoomList views={views} selected={selected} matches={matches} onSelect={setSelected} />
           )}
         </div>
-        <RoomDetail view={views.find((v) => v.room.id === selected)!} bookings={bookings} now={now} />
+        <RoomDetail view={views.find((roomView) => roomView.room.id === selected)!} bookings={bookings} now={now} />
       </section>
 
       <aside className="side-col" aria-label="Find and manage bookings">
@@ -86,7 +89,11 @@ export function OfficePage({ office, notify }: Props) {
           people={people}
           needs={needs}
           setPeople={setPeople}
-          toggleNeed={(n) => setNeeds((cur) => (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]))}
+          toggleNeed={(need) =>
+            setNeeds((current) =>
+              current.includes(need) ? current.filter((other) => other !== need) : [...current, need],
+            )
+          }
           book={async (roomId, minutes) => {
             if (await run({ type: "book", roomId, minutes }, `Booked ${roomById(roomId)?.name} for ${minutes} min.`))
               setSelected(roomId);
@@ -101,8 +108,9 @@ const PLAN_WIDTH = 860;
 const PLAN_HEIGHT = 520;
 
 /**
- * The plan is drawn at a fixed 860 × 520, like a drawing, and scaled to fit the space it's given, so the
- * rooms keep their shapes and positions on any screen. Never scaled up, so text stays crisp.
+ * The plan is laid out at a fixed 860 x 520 like a drawing, with rooms absolutely positioned, and then
+ * scaled (CSS transform) to fit its container instead of reflowing. That way rooms keep their shapes and
+ * positions relative to each other on any screen. Never scaled above 1, so text stays crisp.
  */
 function useFitWidth(ref: RefObject<HTMLDivElement | null>, width: number): number {
   const [scale, setScale] = useState(1);
@@ -128,29 +136,31 @@ function RoomList({
   matches: RoomView[];
   onSelect: (id: string) => void;
 }) {
+  // Most usable first, then biggest first within each state
   const order: Look[] = ["free", "released", "soon", "waiting", "busy", "mine"];
   const sorted = [...views].sort(
-    (a, b) => order.indexOf(a.look) - order.indexOf(b.look) || b.room.capacity - a.room.capacity,
+    (first, second) =>
+      order.indexOf(first.look) - order.indexOf(second.look) || second.room.capacity - first.room.capacity,
   );
-  const matchIds = new Set(matches.map((m) => m.room.id));
+  const matchIds = new Set(matches.map((match) => match.room.id));
   return (
     <ul className="room-list">
-      {sorted.map((v) => (
-        <li key={v.room.id}>
+      {sorted.map((roomView) => (
+        <li key={roomView.room.id}>
           <button
             type="button"
-            className={`room-row${matchIds.has(v.room.id) ? " match" : ""}`}
-            aria-pressed={selected === v.room.id}
-            onClick={() => onSelect(v.room.id)}
+            className={`room-row${matchIds.has(roomView.room.id) ? " match" : ""}`}
+            aria-pressed={selected === roomView.room.id}
+            onClick={() => onSelect(roomView.room.id)}
           >
-            <span className={`room-dot look-${v.look}`} aria-hidden="true" />
+            <span className={`room-dot look-${roomView.look}`} aria-hidden="true" />
             <span className="room-row-main">
               <span className="room-row-name">
-                {v.room.name} <span className="muted">· {v.room.capacity} seats</span>
+                {roomView.room.name} <span className="muted">· {roomView.room.capacity} seats</span>
               </span>
-              <span className="room-row-line">{v.line}</span>
+              <span className="room-row-line">{roomView.line}</span>
             </span>
-            <span className={`badge look-${v.look}`}>{LOOK_LABEL[v.look]}</span>
+            <span className={`badge look-${roomView.look}`}>{LOOK_LABEL[roomView.look]}</span>
           </button>
         </li>
       ))}
@@ -169,10 +179,11 @@ function FloorPlan({
   matches: RoomView[];
   onSelect: (id: string) => void;
 }) {
-  const matchIds = new Set(matches.map((m) => m.room.id));
+  const matchIds = new Set(matches.map((match) => match.room.id));
   const frame = useRef<HTMLDivElement>(null);
   const scale = useFitWidth(frame, PLAN_WIDTH);
   return (
+    // A transform doesn't change layout size, so the frame's height is set to the scaled height by hand
     <div className="plan-frame" ref={frame} style={{ height: PLAN_HEIGHT * scale }}>
       <div className="plan" style={{ transform: `scale(${scale})` }}>
         <div className="plan-label" style={{ left: 20, top: 190, width: 820, height: 60 }} aria-hidden="true">
@@ -185,24 +196,25 @@ function FloorPlan({
         >
           Open workspace · 24 desks
         </div>
-        {views.map((v) => {
-          const { x, y, w, h } = v.room.plan;
-          const isMatch = matchIds.has(v.room.id);
+        {views.map((roomView) => {
+          const { x: left, y: top, w: width, h: height } = roomView.room.plan;
+          const isMatch = matchIds.has(roomView.room.id);
           return (
             <button
-              key={v.room.id}
+              key={roomView.room.id}
               type="button"
-              className={`room look-${v.look}${isMatch ? " match" : ""}`}
-              style={{ left: x, top: y, width: w, height: h }}
-              aria-pressed={selected === v.room.id}
-              aria-label={`${v.room.name}, ${v.room.capacity} people, ${LOOK_LABEL[v.look]}${isMatch ? ", matches your search" : ""}. ${v.line}`}
-              onClick={() => onSelect(v.room.id)}
+              className={`room look-${roomView.look}${isMatch ? " match" : ""}`}
+              style={{ left, top, width, height }}
+              aria-pressed={selected === roomView.room.id}
+              aria-label={`${roomView.room.name}, ${roomView.room.capacity} people, ${LOOK_LABEL[roomView.look]}${isMatch ? ", matches your search" : ""}. ${roomView.line}`}
+              onClick={() => onSelect(roomView.room.id)}
             >
               <span className="room-top">
-                <span className="room-name">{v.room.name}</span>
-                <span className="room-cap">{v.room.capacity}p</span>
+                <span className="room-name">{roomView.room.name}</span>
+                <span className="room-cap">{roomView.room.capacity}p</span>
               </span>
-              <span className="room-line">{w < 100 ? v.short : v.line}</span>
+              {/* Phone booths are too narrow for the full line */}
+              <span className="room-line">{width < 100 ? roomView.short : roomView.line}</span>
             </button>
           );
         })}
@@ -240,19 +252,19 @@ function RoomDetail({ view, bookings, now }: { view: RoomView; bookings: Booking
           </p>
         ) : (
           <ol>
-            {today.map((b) => {
-              const past = effectiveEnd(b) <= now;
-              const current = isActiveAt(b, now);
+            {today.map((booking) => {
+              const past = effectiveEnd(booking) <= now;
+              const current = isActiveAt(booking, now);
               return (
-                <li key={b.id} className={`slot${current ? " now" : ""}${past ? " past" : ""}`}>
+                <li key={booking.id} className={`slot${current ? " now" : ""}${past ? " past" : ""}`}>
                   <span className="slot-time">
-                    {hhmm(b.start)}–{hhmm(b.end)}
+                    {hhmm(booking.start)}–{hhmm(booking.end)}
                   </span>
                   <span>
-                    {b.private ? "Private" : b.title}
-                    {organizerName(b) && <span className="muted"> · {organizerName(b)}</span>}
+                    {booking.private ? "Private" : booking.title}
+                    {organizerName(booking) && <span className="muted"> · {organizerName(booking)}</span>}
                   </span>
-                  <span className="slot-note">{bookingNote(b, now)}</span>
+                  <span className="slot-note">{bookingNote(booking, now)}</span>
                 </li>
               );
             })}
@@ -267,8 +279,8 @@ function FindRoom(props: {
   matches: RoomView[];
   people: number;
   needs: Equipment[];
-  setPeople: (n: number) => void;
-  toggleNeed: (n: Equipment) => void;
+  setPeople: (count: number) => void;
+  toggleNeed: (need: Equipment) => void;
   book: (roomId: string, minutes: number) => void;
 }) {
   const { matches, people, needs } = props;
@@ -282,15 +294,15 @@ function FindRoom(props: {
           How many people?
         </span>
         <div className="people" role="group" aria-labelledby="people-label">
-          {PEOPLE_OPTIONS.map((n) => (
+          {PEOPLE_OPTIONS.map((count) => (
             <button
-              key={n}
+              key={count}
               type="button"
               className="btn pill"
-              aria-pressed={people === n}
-              onClick={() => props.setPeople(n)}
+              aria-pressed={people === count}
+              onClick={() => props.setPeople(count)}
             >
-              {n === 8 ? "8+" : n}
+              {count === 8 ? "8+" : count}
             </button>
           ))}
         </div>
@@ -300,15 +312,15 @@ function FindRoom(props: {
           Needs
         </span>
         <div className="needs" role="group" aria-labelledby="needs-label">
-          {EQUIPMENT.map((n) => (
+          {EQUIPMENT.map((need) => (
             <button
-              key={n}
+              key={need}
               type="button"
               className="btn pill"
-              aria-pressed={needs.includes(n)}
-              onClick={() => props.toggleNeed(n)}
+              aria-pressed={needs.includes(need)}
+              onClick={() => props.toggleNeed(need)}
             >
-              {n}
+              {need}
             </button>
           ))}
         </div>
@@ -319,25 +331,26 @@ function FindRoom(props: {
           : "Nothing free fits right now. Try fewer needs, or speed up the clock."}
       </p>
       <ul className="results">
-        {matches.slice(0, 4).map((m, i) => (
-          <li key={m.room.id} className={`result${i === 0 ? " best" : ""}`}>
+        {matches.slice(0, 4).map((match, rank) => (
+          <li key={match.room.id} className={`result${rank === 0 ? " best" : ""}`}>
             <div className="result-head">
-              <span className="result-name">{m.room.name}</span>
-              {i === 0 && <span className="best-tag">Best fit</span>}
+              <span className="result-name">{match.room.name}</span>
+              {rank === 0 && <span className="best-tag">Best fit</span>}
             </div>
             <span style={{ fontSize: 13, color: "var(--ink-2)" }}>
-              {m.room.capacity} seats · {m.room.equipment.join(", ")}
+              {match.room.capacity} seats · {match.room.equipment.join(", ")}
             </span>
-            <span className="free-text">{m.line}</span>
+            <span className="free-text">{match.line}</span>
             <div className="book-row">
               {[15, 30, 60]
-                .filter((minutes) => minutes <= m.freeFor)
+                // Only offer lengths that end before the room's next booking
+                .filter((minutes) => minutes <= match.freeFor)
                 .map((minutes) => (
                   <button
                     key={minutes}
                     type="button"
                     className={`btn btn-small${minutes === 30 ? " btn-outline" : ""}`}
-                    onClick={() => props.book(m.room.id, minutes)}
+                    onClick={() => props.book(match.room.id, minutes)}
                   >
                     Book {minutes} min
                   </button>
@@ -359,34 +372,39 @@ function MyBookings({
   now: number;
   run: (action: Action, success?: string) => Promise<boolean>;
 }) {
-  const mine = bookings.filter((b) => b.source === "you" && !isCancelled(b) && effectiveEnd(b) > now);
+  // Bookings made by visitors in this sandbox that haven't ended yet
+  const mine = bookings.filter(
+    (booking) => booking.source === "you" && !isCancelled(booking) && effectiveEnd(booking) > now,
+  );
   if (mine.length === 0) return null;
   return (
     <section className="card mine-card" aria-labelledby="mine-title">
       <h2 id="mine-title" style={{ fontSize: 18 }}>
         Your bookings
       </h2>
-      {mine.map((b) => {
-        const room = roomById(b.roomId)!;
-        const checkedIn = b.checkInAt !== null && b.checkInAt <= now;
-        const canCheckIn = !checkedIn && now >= b.start - CHECK_IN_OPENS;
-        const started = now >= b.start;
+      {mine.map((booking) => {
+        const room = roomById(booking.roomId)!;
+        // checkInAt can be a planned time still in the future, so it only counts once the clock passes it
+        const checkedIn = booking.checkInAt !== null && booking.checkInAt <= now;
+        const canCheckIn = !checkedIn && now >= booking.start - CHECK_IN_OPENS;
+        const started = now >= booking.start;
         return (
-          <div key={b.id} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div key={booking.id} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <strong style={{ fontSize: 15 }}>
-              {room.name} · {hhmm(b.start)}–{hhmm(b.end)}
+              {room.name} · {hhmm(booking.start)}–{hhmm(booking.end)}
             </strong>
+            {/* Rooms are released 10 minutes after the start if nobody checks in */}
             <span className="muted" style={{ fontSize: 13 }}>
               {checkedIn
-                ? `Checked in at ${hhmm(b.checkInAt!)}. Ending early frees the room for others.`
-                : `Check in within ${countdown(b.start + 10 - now)}, here or on the door panel, or the room is released.`}
+                ? `Checked in at ${hhmm(booking.checkInAt!)}. Ending early frees the room for others.`
+                : `Check in within ${countdown(booking.start + 10 - now)}, here or on the door panel, or the room is released.`}
             </span>
             <div className="book-row">
               {canCheckIn && (
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => run({ type: "checkIn", bookingId: b.id }, "Checked in.")}
+                  onClick={() => run({ type: "checkIn", bookingId: booking.id }, "Checked in.")}
                 >
                   Check in
                 </button>
@@ -395,7 +413,7 @@ function MyBookings({
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => run({ type: "end", bookingId: b.id }, "Ended. The room is free again.")}
+                  onClick={() => run({ type: "end", bookingId: booking.id }, "Ended. The room is free again.")}
                 >
                   End now
                 </button>
@@ -404,7 +422,7 @@ function MyBookings({
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => run({ type: "cancel", bookingId: b.id }, "Cancelled.")}
+                  onClick={() => run({ type: "cancel", bookingId: booking.id }, "Cancelled.")}
                 >
                   Cancel
                 </button>
@@ -413,7 +431,7 @@ function MyBookings({
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => run({ type: "release", bookingId: b.id }, "Released.")}
+                  onClick={() => run({ type: "release", bookingId: booking.id }, "Released.")}
                 >
                   Not needed
                 </button>

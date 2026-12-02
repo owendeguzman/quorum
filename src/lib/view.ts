@@ -4,8 +4,8 @@ import { bookingsFor, effectiveEnd, isCancelled, releasedAt, roomStatus, type Ro
 import { countdown, dayOf, hhmm } from "../../shared/time";
 
 /**
- * Turns the engine's room status into what the screens show: a state for the colour, and short lines of
- * text. Kept apart from the components so the wording is in one place.
+ * Turns the engine's room status into what the screens show: a "look" (which picks the colour and label)
+ * and short lines of text. Kept apart from the components so the wording lives in one place.
  */
 
 export type Look = "free" | "released" | "soon" | "busy" | "waiting" | "mine";
@@ -31,16 +31,18 @@ export interface RoomView {
   freeFor: number;
 }
 
-const title = (b: Booking) => (b.private ? "Private" : b.title);
+// Private meetings never show their title
+const title = (booking: Booking) => (booking.private ? "Private" : booking.title);
 
 export function viewRoom(room: Room, bookings: Booking[], now: number): RoomView {
-  const own = bookingsFor(bookings, room.id);
-  const status = roomStatus(own, now);
+  const roomBookings = bookingsFor(bookings, room.id);
+  const status = roomStatus(roomBookings, now);
   switch (status.kind) {
     case "busy":
       return {
         room,
         status,
+        // Your own bookings always show as "mine", whatever their state
         look: status.booking.source === "you" ? "mine" : "busy",
         line: `${title(status.booking)} · until ${hhmm(status.until)}`,
         short: `until ${hhmm(status.until)}`,
@@ -91,32 +93,42 @@ export const viewAll = (bookings: Booking[], now: number) => ROOMS.map((room) =>
  */
 export function findRooms(views: RoomView[], people: number, needs: Equipment[]): RoomView[] {
   return views
-    .filter((v) => (v.look === "free" || v.look === "released") && v.freeFor >= 15)
-    .filter((v) => v.room.capacity >= people && needs.every((n) => v.room.equipment.includes(n)))
+    .filter((roomView) => (roomView.look === "free" || roomView.look === "released") && roomView.freeFor >= 15)
+    .filter(
+      (roomView) => roomView.room.capacity >= people && needs.every((need) => roomView.room.equipment.includes(need)),
+    )
     .sort(
-      (a, b) =>
-        Number(b.freeFor >= 30) - Number(a.freeFor >= 30) || a.room.capacity - b.room.capacity || b.freeFor - a.freeFor,
+      (first, second) =>
+        // 1. free for 30+ minutes first, 2. smallest room, 3. free for longest
+        Number(second.freeFor >= 30) - Number(first.freeFor >= 30) ||
+        first.room.capacity - second.room.capacity ||
+        second.freeFor - first.freeFor,
     );
 }
 
 /** What happened (or will) to a booking, for the day's timeline. */
-export function bookingNote(b: Booking, now: number): string {
-  if (isCancelled(b)) return "cancelled";
-  const released = releasedAt(b);
+export function bookingNote(booking: Booking, now: number): string {
+  if (isCancelled(booking)) return "cancelled";
+  const released = releasedAt(booking);
+  // Released with endedAt at the same minute means someone pressed "not needed", not a no-show
   if (released !== null && released <= now)
-    return b.endedAt === released ? "freed early, not used" : "released, nobody came";
-  if (b.start > now) return b.series ? "recurring" : "";
-  if (b.checkInAt !== null && b.checkInAt <= now) {
-    const end = effectiveEnd(b);
-    if (end <= now) return b.endedAt !== null && b.endedAt < b.end ? `ended early at ${hhmm(b.endedAt)}` : "done";
-    return `checked in ${hhmm(b.checkInAt)}`;
+    return booking.endedAt === released ? "freed early, not used" : "released, nobody came";
+  if (booking.start > now) return booking.series ? "recurring" : "";
+  if (booking.checkInAt !== null && booking.checkInAt <= now) {
+    const end = effectiveEnd(booking);
+    if (end <= now)
+      return booking.endedAt !== null && booking.endedAt < booking.end
+        ? `ended early at ${hhmm(booking.endedAt)}`
+        : "done";
+    return `checked in ${hhmm(booking.checkInAt)}`;
   }
   return "waiting for check-in";
 }
 
 /** A room's bookings for the day `now` falls in. */
 export const todayFor = (bookings: Booking[], roomId: string, now: number) =>
-  bookingsFor(bookings, roomId).filter((b) => dayOf(b.start) === dayOf(now) && !isCancelled(b));
+  bookingsFor(bookings, roomId).filter((booking) => dayOf(booking.start) === dayOf(now) && !isCancelled(booking));
 
-export const organizerName = (b: Booking) =>
-  b.private ? "" : (b.organizerName ?? personById(b.organizerId)?.name ?? "");
+/** Who booked it: the name stored on the booking (visitor bookings), else the person in the demo office. */
+export const organizerName = (booking: Booking) =>
+  booking.private ? "" : (booking.organizerName ?? personById(booking.organizerId)?.name ?? "");

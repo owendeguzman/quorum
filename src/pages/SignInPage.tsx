@@ -119,6 +119,12 @@ export function SignInPage({ auth }: { auth: SessionApi }) {
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {mode === "signin" ? "Sign in" : "Create account"}
           </button>
+          {mode === "signup" && (
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+              This is a demo. Your email is only used to sign you in, is never verified or contacted, and the account is
+              deleted after 30 days. Any address works.
+            </p>
+          )}
         </form>
       </section>
     </main>

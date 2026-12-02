@@ -7,19 +7,23 @@ import type { Office } from "../lib/useOffice";
 type Health = { me: PersonalHealth; standIn: boolean; team: TeamHealth | null };
 
 const REFRESH_MS = 5000;
-/** The calendar shows 08:00–17:00. */
+/** The first column of the team heat map is 08:00. */
+const FIRST_HOUR = 8;
+/** The week calendar shows 08:00-17:00, in a column CAL_HEIGHT pixels tall. */
 const CAL_START = DAY_START;
 const CAL_END = 17 * 60;
 const CAL_HEIGHT = 360;
-const y = (minute: number) => ((minute - CAL_START) / (CAL_END - CAL_START)) * CAL_HEIGHT;
+/** Pixel offset from the top of a day column for a minute of the day. */
+const topOffset = (minute: number) => ((minute - CAL_START) / (CAL_END - CAL_START)) * CAL_HEIGHT;
 
-const kr = (value: number) => `${Math.round(value).toLocaleString("da-DK")} kr`;
-const duration = (minutes: number) => {
-  const h = Math.floor(minutes / 60);
-  const m = Math.round(minutes % 60);
-  return m ? `${h} h ${String(m).padStart(2, "0")}` : `${h} h`;
+const kroner = (value: number) => `${Math.round(value).toLocaleString("da-DK")} kr`;
+/** "2 h 05", or "2 h" on the hour. */
+const duration = (totalMinutes: number) => {
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const minutes = Math.round(totalMinutes % 60);
+  return minutes ? `${wholeHours} h ${String(minutes).padStart(2, "0")}` : `${wholeHours} h`;
 };
-const pct = (share: number) => `${Math.round(share * 100)}%`;
+const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 /**
  * Meeting health. Your own numbers (only ever yours), and for team leads the team's totals. The server
@@ -41,6 +45,7 @@ export function HealthPage({ office, session }: { office: Office; session: Sessi
     }
   }, [view]);
 
+  // Same polling as the facilities page: on a timer, and again when the view or the bookings change
   useEffect(() => {
     void load();
     const timer = setInterval(load, REFRESH_MS);
@@ -60,6 +65,7 @@ export function HealthPage({ office, session }: { office: Office; session: Sessi
       </main>
     );
 
+  // data.team is null unless the server lets this person see team numbers
   const team = view === "team" ? data.team : null;
   return (
     <main className="page facilities">
@@ -110,7 +116,7 @@ export function HealthPage({ office, session }: { office: Office; session: Sessi
 }
 
 function PersonalView({ me }: { me: PersonalHealth }) {
-  const b2b = me.longestBackToBack;
+  const backToBack = me.longestBackToBack;
   return (
     <>
       <ul className="kpis">
@@ -118,19 +124,22 @@ function PersonalView({ me }: { me: PersonalHealth }) {
           <span className="muted">In meetings</span>
           <strong>{duration(me.meetingMinutes)}</strong>
           <span>
-            {pct(me.shareOfWeek)} of a 37-hour week · {me.meetings} meetings
+            {percent(me.shareOfWeek)} of a 37-hour week · {me.meetings} meetings
           </span>
         </li>
         <li className="card kpi">
           <span className="muted">What your meetings cost</span>
-          <strong>{kr(me.cost)}</strong>
+          <strong>{kroner(me.cost)}</strong>
           <span>hours × people in the room × hourly cost</span>
         </li>
         <li className="card kpi">
           <span className="muted">Longest back-to-back</span>
-          <strong>{b2b ? duration(b2b.minutes) : "None"}</strong>
-          <span className={b2b && b2b.minutes >= 180 ? "warn-text" : undefined}>
-            {b2b ? `${DAYS[b2b.day]} ${hhmm(b2b.from)}–${hhmm(b2b.to)}, no break` : "Every meeting has a gap after it"}
+          <strong>{backToBack ? duration(backToBack.minutes) : "None"}</strong>
+          {/* Three hours or more without a break is worth a warning */}
+          <span className={backToBack && backToBack.minutes >= 180 ? "warn-text" : undefined}>
+            {backToBack
+              ? `${DAYS[backToBack.day]} ${hhmm(backToBack.from)}–${hhmm(backToBack.to)}, no break`
+              : "Every meeting has a gap after it"}
           </span>
         </li>
         <li className="card kpi">
@@ -175,32 +184,35 @@ function WeekCalendar({ days }: { days: CalendarMeeting[][] }) {
     <div style={{ overflowX: "auto" }}>
       <div className="week">
         <div className="week-hours" aria-hidden="true">
-          {[8, 10, 12, 14, 16].map((h) => (
-            <span key={h} style={{ top: y(h * 60) }}>
-              {String(h).padStart(2, "0")}:00
+          {[8, 10, 12, 14, 16].map((hour) => (
+            <span key={hour} style={{ top: topOffset(hour * 60) }}>
+              {String(hour).padStart(2, "0")}:00
             </span>
           ))}
         </div>
-        {days.map((meetings, d) => (
-          <div key={d} className="week-day">
-            <span className="week-day-name">{DAYS[d]}</span>
-            <ol className="week-col" aria-label={`${DAYS[d]}: ${meetings.length} meetings`}>
+        {days.map((meetings, dayIndex) => (
+          <div key={dayIndex} className="week-day">
+            <span className="week-day-name">{DAYS[dayIndex]}</span>
+            <ol className="week-col" aria-label={`${DAYS[dayIndex]}: ${meetings.length} meetings`}>
               {meetings
-                .filter((m) => minuteOfDay(m.start) < CAL_END)
-                .map((m, i) => {
-                  const top = y(minuteOfDay(m.start));
-                  const height = Math.max(6, y(Math.min(minuteOfDay(m.end), CAL_END)) - top - 2);
+                // Meetings after 17:00 fall outside the calendar; ones that run past it are cut at 17:00
+                .filter((meeting) => minuteOfDay(meeting.start) < CAL_END)
+                .map((meeting, index) => {
+                  const top = topOffset(minuteOfDay(meeting.start));
+                  // At least 6px so short meetings stay visible, minus 2px for a gap between blocks
+                  const height = Math.max(6, topOffset(Math.min(minuteOfDay(meeting.end), CAL_END)) - top - 2);
                   return (
                     <li
-                      key={i}
-                      className={`cal-block ${m.backToBack ? "cal-b2b" : "cal-meeting"}`}
+                      key={index}
+                      className={`cal-block ${meeting.backToBack ? "cal-b2b" : "cal-meeting"}`}
                       style={{ top, height }}
-                      title={`${m.title}, ${hhmm(m.start)}–${hhmm(m.end)}`}
+                      title={`${meeting.title}, ${hhmm(meeting.start)}–${hhmm(meeting.end)}`}
                     >
-                      {height > 18 ? m.title : ""}
+                      {/* Only show the title when the block is tall enough for a line of text */}
+                      {height > 18 ? meeting.title : ""}
                       <span className="visually-hidden">
-                        {hhmm(m.start)}–{hhmm(m.end)}
-                        {m.backToBack ? ", back-to-back" : ""}
+                        {hhmm(meeting.start)}–{hhmm(meeting.end)}
+                        {meeting.backToBack ? ", back-to-back" : ""}
                       </span>
                     </li>
                   );
@@ -228,24 +240,24 @@ function RecurringList({ items, title }: { items: Recurring[]; title: string }) 
         </p>
       ) : (
         <ol className="recurring">
-          {items.map((r) => {
-            const share = r.attending / r.invited;
+          {items.map((recurring) => {
+            const share = recurring.attending / recurring.invited;
             return (
-              <li key={r.series}>
+              <li key={recurring.series}>
                 <div className="rec-head">
-                  <strong>{r.series}</strong>
-                  <span className="rec-cost">{kr(r.costPerWeek)} / week</span>
+                  <strong>{recurring.series}</strong>
+                  <span className="rec-cost">{kroner(recurring.costPerWeek)} / week</span>
                 </div>
                 <span className="muted" style={{ fontSize: 13 }}>
-                  {r.when}
+                  {recurring.when}
                 </span>
                 <span className="rec-att">
-                  <span className="bar-track" role="img" aria-label={`${pct(share)} attendance`}>
-                    <span className={share < 0.6 ? "bar-low" : "bar-used"} style={{ width: pct(share) }} />
+                  <span className="bar-track" role="img" aria-label={`${percent(share)} attendance`}>
+                    <span className={share < 0.6 ? "bar-low" : "bar-used"} style={{ width: percent(share) }} />
                   </span>
-                  {r.attending} of {r.invited} usually come
+                  {recurring.attending} of {recurring.invited} usually come
                 </span>
-                {r.tip && <span className="rec-tip">{r.tip}</span>}
+                {recurring.tip && <span className="rec-tip">{recurring.tip}</span>}
               </li>
             );
           })}
@@ -262,11 +274,11 @@ function TeamView({ team }: { team: TeamHealth }) {
         <li className="card kpi">
           <span className="muted">Average in meetings</span>
           <strong>{duration(team.averageMeetingMinutes)}</strong>
-          <span>per person · {pct(team.averageShareOfWeek)} of the week</span>
+          <span>per person · {percent(team.averageShareOfWeek)} of the week</span>
         </li>
         <li className="card kpi">
           <span className="muted">Team meeting cost</span>
-          <strong>{kr(team.cost)}</strong>
+          <strong>{kroner(team.cost)}</strong>
           <span>{team.meetings} meetings this week</span>
         </li>
         <li className="card kpi">
@@ -297,22 +309,23 @@ function TeamView({ team }: { team: TeamHealth }) {
                   <th scope="col">
                     <span className="visually-hidden">Day</span>
                   </th>
-                  {team.busy[0].map((_, h) => (
-                    <th key={h} scope="col">
-                      {String(8 + h).padStart(2, "0")}
+                  {team.busy[0].map((_, hourIndex) => (
+                    <th key={hourIndex} scope="col">
+                      {String(FIRST_HOUR + hourIndex).padStart(2, "0")}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {team.busy.map((row, d) => (
-                  <tr key={d}>
-                    <th scope="row">{DAYS[d]}</th>
-                    {row.map((share, h) => (
+                {team.busy.map((row, dayIndex) => (
+                  <tr key={dayIndex}>
+                    <th scope="row">{DAYS[dayIndex]}</th>
+                    {row.map((share, hourIndex) => (
                       <td
-                        key={h}
+                        key={hourIndex}
+                        // Five shades, busy-0 to busy-4
                         className={`busy-${Math.min(4, Math.floor(share * 5))}`}
-                        title={`${DAYS[d]} ${8 + h}:00, ${pct(share)} of the team in a meeting`}
+                        title={`${DAYS[dayIndex]} ${FIRST_HOUR + hourIndex}:00, ${percent(share)} of the team in a meeting`}
                       >
                         {Math.round(share * 100)}
                       </td>

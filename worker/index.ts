@@ -26,15 +26,21 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "no-referrer",
 };
 
+/** Reads one cookie value from the request, or null if it isn't there. */
 function cookie(request: Request, name: string): string | null {
   const match = (request.headers.get("Cookie") ?? "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
   return match ? match[1] : null;
 }
 
+// HttpOnly keeps the cookie away from page scripts. SameSite=Lax stops most cross-site requests sending it
 const cookieHeader = (name: string, value: string, maxAgeSeconds: number) =>
   `${name}=${value}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=Lax`;
 
-/** Only accept changes from this site's own pages, so another site can't act for a signed-in visitor. */
+/**
+ * Only accept changes from this site's own pages, so another site can't act for a signed-in visitor
+ * (cross-site request forgery). Browsers always send Origin on cross-site POSTs and WebSocket upgrades;
+ * a missing Origin means a same-origin GET or a non-browser client, which has no cookie to abuse.
+ */
 function sameOrigin(request: Request): boolean {
   const origin = request.headers.get("Origin");
   return origin === null || origin === new URL(request.url).origin;
@@ -46,14 +52,25 @@ export default {
     const headers = new Headers(SECURITY_HEADERS);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
 
+    // All accounts live in one Durable Object, so there is a single source of truth for users and sessions
     const accounts = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
     const token = cookie(request, SESSION_COOKIE);
+    // Check the token's shape first, so junk cookies never reach the accounts object
     const session: Session | null = token && SESSION_TOKEN.test(token) ? await accounts.session(token) : null;
     const startSession = (newToken: string) =>
       headers.append("Set-Cookie", cookieHeader(SESSION_COOKIE, newToken, 7 * 24 * 60 * 60));
 
     try {
       if (request.method === "POST" && !sameOrigin(request)) return json({ error: "Forbidden" }, 403);
+
+      // Rate limits per IP address, so a script can't flood sign-ups, guess passwords (each guess runs a
+      // deliberately slow hash) or fill a sandbox. Sign-in and sign-up get a tighter limit than bookings.
+      if (request.method === "POST") {
+        const ipAddress = request.headers.get("CF-Connecting-IP") ?? "unknown";
+        const limiter = pathname.startsWith("/api/auth/") ? env.AUTH_LIMITER : env.WRITE_LIMITER;
+        const { success } = await limiter.limit({ key: ipAddress });
+        if (!success) return json({ ok: false, reason: "Too many requests. Wait a minute and try again." }, 429);
+      }
       const body = request.method === "POST" ? await request.json().catch(() => null) : null;
 
       // ---------- accounts ----------
@@ -87,6 +104,8 @@ export default {
       // ---------- everything below needs a session ----------
       if (!session) return json({ ok: false, reason: "Sign in first." }, 401);
 
+      // One sandbox per visitor cookie, not per account: demo sessions have no account, and this keeps
+      // two people trying the demo at the same time from seeing each other's bookings.
       let sandboxId = cookie(request, SANDBOX_COOKIE);
       if (!sandboxId || !HEX_ID.test(sandboxId)) {
         sandboxId = crypto.randomUUID().replace(/-/g, "");
@@ -95,7 +114,8 @@ export default {
       const sandbox = env.SANDBOX.get(env.SANDBOX.idFromName(sandboxId));
 
       if (pathname === "/api/live" && request.method === "GET") {
-        // The sandbox cookie is set by /api/state, which every screen loads before connecting
+        // The sandbox cookie is set by /api/state, which every screen loads before connecting.
+        // WebSocket upgrades are GETs, so they skip the POST origin check above and need their own.
         if (!sameOrigin(request)) return json({ error: "Forbidden" }, 403);
         return sandbox.fetch(request);
       }
@@ -118,7 +138,7 @@ export default {
         return json({ ok: true });
       }
 
-      // ---------- meeting health: your own numbers; team totals for team leads only ----------
+      // ---------- meeting health: everyone sees their own numbers, only team leads see team totals ----------
       if (pathname === "/api/health" && request.method === "GET") {
         const wantsTeam = new URL(request.url).searchParams.get("view") === "team";
         if (wantsTeam && session.role !== "teamlead")
@@ -127,6 +147,8 @@ export default {
       }
 
       // ---------- facilities only ----------
+      // Office-wide stats and the hourly cost setting are management data, so the role is checked here on
+      // the server. Hiding the screen in the app alone would not stop a direct API call.
       if (pathname.startsWith("/api/facilities")) {
         if (session.role !== "facilities")
           return json({ ok: false, reason: "Only facilities managers can see this." }, 403);
@@ -135,9 +157,9 @@ export default {
           return json(await sandbox.stats(period));
         }
         if (pathname === "/api/facilities/settings" && request.method === "POST") {
-          const kr = (body as { hourlyCost?: unknown } | null)?.hourlyCost;
-          if (typeof kr !== "number") return json({ ok: false, reason: "hourlyCost must be a number" }, 400);
-          const result = await sandbox.setHourlyCost(kr);
+          const hourlyCostKr = (body as { hourlyCost?: unknown } | null)?.hourlyCost;
+          if (typeof hourlyCostKr !== "number") return json({ ok: false, reason: "hourlyCost must be a number" }, 400);
+          const result = await sandbox.setHourlyCost(hourlyCostKr);
           return json(result, result.ok ? 200 : 400);
         }
       }

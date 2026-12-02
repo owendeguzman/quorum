@@ -5,6 +5,7 @@ export function useToast() {
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
     if (!message) return;
+    // Each new message restarts the 4 second timer
     const timer = setTimeout(() => setMessage(null), 4000);
     return () => clearTimeout(timer);
   }, [message]);

@@ -33,3 +33,9 @@
 ## Rooms named after countries
 
 Big countries for big rooms (Canada seats 14), small countries for phone booths (Malta, Fiji, Monaco). Easy to remember, and it hints at the size.
+
+## Rate limits and short-lived accounts
+
+**Decision:** per-IP rate limits (10 sign-in or sign-up attempts a minute, 120 bookings and other changes a minute) using Cloudflare's rate-limiting binding, and accounts deleted after 30 days.
+
+**Why:** the code is public, so anyone can see that each sign-in runs a deliberately slow hash. Without a limit, a script could burn through the free plan or fill the accounts database. And a demo has no business keeping strangers' email addresses for good, so the sign-up form says what happens to them and the server makes it true.

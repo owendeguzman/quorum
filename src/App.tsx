@@ -31,15 +31,17 @@ function OfficeApp({ session, auth }: { session: Session; auth: SessionApi }) {
   const office = useOffice();
   const toast = useToast();
 
+  // "/" has no page of its own, and only facilities managers may open /facilities: send both to the map
   useEffect(() => {
     if (path === "/" || (path === "/facilities" && session.role !== "facilities")) navigate("/office");
   }, [path, session.role]);
 
-  const panelRoom = path.match(/^\/panel\/([a-z]+)$/)?.[1];
-  const room = panelRoom ? roomById(panelRoom) : undefined;
+  // /panel/<roomId> shows that room's door panel
+  const panelRoomId = path.match(/^\/panel\/([a-z]+)$/)?.[1];
+  const room = panelRoomId ? roomById(panelRoomId) : undefined;
 
   useEffect(() => {
-    const page = room
+    const pageName = room
       ? room.name
       : path === "/panels"
         ? "Door panels"
@@ -48,7 +50,7 @@ function OfficeApp({ session, auth }: { session: Session; auth: SessionApi }) {
           : path === "/health"
             ? "Meeting health"
             : "Office";
-    document.title = `${page} · Quorum`;
+    document.title = `${pageName} · Quorum`;
   }, [room, path]);
 
   if (!office.ready)
@@ -64,7 +66,7 @@ function OfficeApp({ session, auth }: { session: Session; auth: SessionApi }) {
     </div>
   );
 
-  // A door panel is a full-screen kiosk: no header
+  // A door panel is a full-screen kiosk, so it has no header
   if (room)
     return (
       <>

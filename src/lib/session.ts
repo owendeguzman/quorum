@@ -17,6 +17,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 type Result = { ok: true } | { ok: false; reason: string };
 
+/** POSTs JSON to an auth endpoint and turns any failure, including a network error, into a reason to show. */
 async function send(path: string, body: unknown = {}): Promise<Result> {
   try {
     const response = await fetch(path, {
@@ -52,7 +53,8 @@ export function useSession() {
     void refresh();
   }, [refresh]);
 
-  const after = (result: Result) => {
+  // After a successful sign-in, sign-up or demo, ask the server who we are now (the cookie has changed)
+  const refreshIfOk = (result: Result) => {
     if (result.ok) void refresh();
     return result;
   };
@@ -60,10 +62,10 @@ export function useSession() {
   return {
     session,
     loading,
-    tryDemo: async (role: Role) => after(await send("/api/auth/demo", { role })),
-    signIn: async (email: string, password: string) => after(await send("/api/auth/signin", { email, password })),
+    tryDemo: async (role: Role) => refreshIfOk(await send("/api/auth/demo", { role })),
+    signIn: async (email: string, password: string) => refreshIfOk(await send("/api/auth/signin", { email, password })),
     signUp: async (name: string, email: string, password: string) =>
-      after(await send("/api/auth/signup", { name, email, password })),
+      refreshIfOk(await send("/api/auth/signup", { name, email, password })),
     signOut: async () => {
       await send("/api/auth/signout");
       setSession(null);

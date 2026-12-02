@@ -11,42 +11,42 @@ export interface Room {
   name: string;
   capacity: number;
   equipment: Equipment[];
-  /** Position and size on the floor plan, in plan units (the plan is 860 × 520). */
+  /** Position and size on the floor plan, in plan units (the plan is 860 x 520). */
   plan: { x: number; y: number; w: number; h: number };
 }
 
-const room = (
+const makeRoom = (
   name: string,
   capacity: number,
   equipment: Equipment[],
   x: number,
   y: number,
-  w: number,
-  h: number,
+  width: number,
+  height: number,
 ): Room => ({
   id: name.toLowerCase(),
   name,
   capacity,
   equipment,
-  plan: { x, y, w, h },
+  plan: { x, y, w: width, h: height },
 });
 
 export const ROOMS: Room[] = [
-  room("Canada", 14, ["Screen", "Video", "Whiteboard"], 20, 20, 240, 150),
-  room("Brazil", 8, ["Screen", "Video"], 280, 20, 170, 150),
-  room("India", 6, ["Screen", "Video"], 470, 20, 150, 150),
-  room("Kenya", 6, ["Screen", "Whiteboard"], 640, 20, 200, 150),
-  room("Chile", 4, ["Screen"], 20, 270, 130, 120),
-  room("Japan", 4, ["Screen", "Whiteboard"], 170, 270, 130, 120),
-  room("Norway", 4, ["Screen"], 320, 270, 130, 120),
-  room("Malta", 2, ["Video"], 20, 410, 80, 90),
-  room("Fiji", 2, ["Screen"], 110, 410, 80, 90),
-  room("Cyprus", 2, ["Video"], 200, 410, 80, 90),
-  room("Tonga", 2, ["Video"], 290, 410, 80, 90),
-  room("Monaco", 2, ["Screen", "Video"], 380, 410, 80, 90),
+  makeRoom("Canada", 14, ["Screen", "Video", "Whiteboard"], 20, 20, 240, 150),
+  makeRoom("Brazil", 8, ["Screen", "Video"], 280, 20, 170, 150),
+  makeRoom("India", 6, ["Screen", "Video"], 470, 20, 150, 150),
+  makeRoom("Kenya", 6, ["Screen", "Whiteboard"], 640, 20, 200, 150),
+  makeRoom("Chile", 4, ["Screen"], 20, 270, 130, 120),
+  makeRoom("Japan", 4, ["Screen", "Whiteboard"], 170, 270, 130, 120),
+  makeRoom("Norway", 4, ["Screen"], 320, 270, 130, 120),
+  makeRoom("Malta", 2, ["Video"], 20, 410, 80, 90),
+  makeRoom("Fiji", 2, ["Screen"], 110, 410, 80, 90),
+  makeRoom("Cyprus", 2, ["Video"], 200, 410, 80, 90),
+  makeRoom("Tonga", 2, ["Video"], 290, 410, 80, 90),
+  makeRoom("Monaco", 2, ["Screen", "Video"], 380, 410, 80, 90),
 ];
 
-export const roomById = (id: string) => ROOMS.find((r) => r.id === id);
+export const roomById = (id: string) => ROOMS.find((room) => room.id === id);
 
 export const TEAMS = ["Product", "Engineering", "Sales", "Customer Success", "Operations"] as const;
 export type Team = (typeof TEAMS)[number];
@@ -110,11 +110,12 @@ const NAMES: Record<Team, string[]> = {
   ],
 };
 
+// A person's id is their name in lower case with hyphens, e.g. "maja-holm"
 export const PEOPLE: Person[] = TEAMS.flatMap((team) =>
   NAMES[team].map((name) => ({ id: name.toLowerCase().replace(/[^a-z]+/g, "-"), name, team })),
 );
 
-export const personById = (id: string) => PEOPLE.find((p) => p.id === id);
+export const personById = (id: string) => PEOPLE.find((person) => person.id === id);
 
 /** Who you are in the demo: Maja, a product team lead. */
 export const YOU = PEOPLE[0];

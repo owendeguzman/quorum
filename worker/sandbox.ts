@@ -9,20 +9,22 @@ import { SPEEDS, START_WORK, weekMinuteFromWork, withSpeed, workNow, type Office
 
 /** A sandbox is wiped and starts fresh after a day, so the demo never fills up with old visits. */
 const SANDBOX_LIFETIME_MS = 24 * 60 * 60 * 1000;
-/** Enough for a long demo session; stops anyone filling storage. */
+/** Enough for a long demo session, and stops anyone filling storage. */
 const MAX_ACTIONS = 300;
 const DEFAULT_SPEED = 10;
 const DEFAULT_HOURLY_COST = 450;
 
 /**
- * One visitor's demo office. It stores only what the visitor did (bookings, check-ins…) and the office
- * clock; the simulated week itself is regenerated from the seed whenever it's needed.
+ * One visitor's demo office. It stores only what the visitor did (bookings, check-ins, ...) and the office
+ * clock. The simulated week itself is rebuilt from a fixed seed, so it never needs to be stored.
  *
  * Every open screen (the map, a door panel in another tab) keeps a WebSocket to this object, and every
- * change is pushed to all of them. The sockets use Cloudflare's hibernation API, so an idle sandbox costs
- * nothing while the screens stay connected.
+ * change is pushed to all of them. The sockets use Cloudflare's hibernation API (acceptWebSocket instead
+ * of socket.accept), so the object can be evicted from memory while idle and is woken up when a message
+ * arrives. An idle sandbox costs nothing while the screens stay connected.
  */
 export class Sandbox extends DurableObject<Env> {
+  // Same seed every time, so every visitor starts from the same week
   private week: Booking[] = generateWeek(DEMO_SEED);
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -44,6 +46,7 @@ export class Sandbox extends DurableObject<Env> {
     this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", key, value);
   }
 
+  /** The office clock runs faster than real time. It is stored as an anchor point plus a speed. */
   private clock(): OfficeClock {
     const stored = this.meta("clock");
     return stored ? (JSON.parse(stored) as OfficeClock) : this.freshClock();
@@ -62,8 +65,8 @@ export class Sandbox extends DurableObject<Env> {
 
   /** Starts the sandbox on first use, and wipes it once it's a day old. */
   private ensureFresh() {
-    const created = Number(this.meta("createdAt") ?? 0);
-    if (created && Date.now() - created < SANDBOX_LIFETIME_MS) return;
+    const createdAt = Number(this.meta("createdAt") ?? 0);
+    if (createdAt && Date.now() - createdAt < SANDBOX_LIFETIME_MS) return;
     this.ctx.storage.sql.exec("DELETE FROM actions");
     this.setMeta("createdAt", String(Date.now()));
     this.setMeta("clock", JSON.stringify(this.freshClock()));
@@ -79,7 +82,7 @@ export class Sandbox extends DurableObject<Env> {
       try {
         socket.send(text);
       } catch {
-        // A socket that closed mid-send; it's cleaned up by the runtime
+        // The socket closed while sending. The runtime removes it, nothing to do here
       }
     }
   }
@@ -91,34 +94,35 @@ export class Sandbox extends DurableObject<Env> {
     return this.snapshot();
   }
 
-  /** The current bookings and office time. */
+  /** The current office time (minute of the week) and the bookings after the visitor's actions. */
   private present() {
-    const t = weekMinuteFromWork(workNow(this.clock(), Date.now()));
-    return { t, bookings: applyActions(this.week, this.actions()) };
+    const officeTime = weekMinuteFromWork(workNow(this.clock(), Date.now()));
+    return { officeTime, bookings: applyActions(this.week, this.actions()) };
   }
 
   async stats(period: Period): Promise<FacilitiesStats & { hourlyCost: number }> {
     this.ensureFresh();
-    const { t, bookings } = this.present();
-    return { ...facilitiesStats(bookings, t, period), hourlyCost: this.hourlyCost() };
+    const { officeTime, bookings } = this.present();
+    return { ...facilitiesStats(bookings, officeTime, period), hourlyCost: this.hourlyCost() };
   }
 
   /**
    * Meeting health for the person asking, by name. People with their own account aren't in the demo
-   * office's calendar, so they see Maja's week instead, and are told so.
+   * office's calendar, so they see Maja's week instead, and are told so (standIn).
+   * Team totals are only computed when asked for. The Worker allows that for team leads only.
    */
   async health(
     name: string,
     includeTeam: boolean,
   ): Promise<{ me: PersonalHealth; standIn: boolean; team: TeamHealth | null }> {
     this.ensureFresh();
-    const { t, bookings } = this.present();
-    const person = PEOPLE.find((p) => p.name === name) ?? YOU;
-    const cost = this.hourlyCost();
+    const { officeTime, bookings } = this.present();
+    const person = PEOPLE.find((officePerson) => officePerson.name === name) ?? YOU;
+    const hourlyCostKr = this.hourlyCost();
     return {
-      me: personalHealth(bookings, person.id, cost, t),
+      me: personalHealth(bookings, person.id, hourlyCostKr, officeTime),
       standIn: person.name !== name,
-      team: includeTeam ? teamHealth(bookings, person.team, cost, t) : null,
+      team: includeTeam ? teamHealth(bookings, person.team, hourlyCostKr, officeTime) : null,
     };
   }
 
@@ -127,10 +131,10 @@ export class Sandbox extends DurableObject<Env> {
     return Number(this.meta("hourlyCost") ?? DEFAULT_HOURLY_COST);
   }
 
-  async setHourlyCost(kr: number): Promise<Check> {
-    if (!Number.isInteger(kr) || kr < 100 || kr > 5000)
+  async setHourlyCost(hourlyCostKr: number): Promise<Check> {
+    if (!Number.isInteger(hourlyCostKr) || hourlyCostKr < 100 || hourlyCostKr > 5000)
       return { ok: false, reason: "Use a whole number from 100 to 5000 kr." };
-    this.setMeta("hourlyCost", String(kr));
+    this.setMeta("hourlyCost", String(hourlyCostKr));
     return { ok: true };
   }
 
@@ -142,14 +146,15 @@ export class Sandbox extends DurableObject<Env> {
       return { ok: false, reason: "This demo office is full. Reset it to start again." };
 
     const now = Date.now();
-    const t = weekMinuteFromWork(workNow(this.clock(), now));
+    const officeTime = weekMinuteFromWork(workNow(this.clock(), now));
     const bookings = applyActions(this.week, actions);
-    const result = check(action, bookings, t);
+    const result = check(action, bookings, officeTime);
     if (!result.ok) return result;
 
+    // Save the action with the office time it happened at. New bookings get an id and the booker's name
     const stored: StoredAction = {
       ...action,
-      at: t,
+      at: officeTime,
       ...(action.type === "book" ? { id: `you-${actions.length + 1}`, by: by.slice(0, 60) } : {}),
     };
     this.ctx.storage.sql.exec("INSERT INTO actions (json) VALUES (?)", JSON.stringify(stored));
@@ -160,6 +165,7 @@ export class Sandbox extends DurableObject<Env> {
   async setSpeed(speed: number): Promise<Check> {
     if (!(SPEEDS as readonly number[]).includes(speed)) return { ok: false, reason: "Unknown speed." };
     this.ensureFresh();
+    // Re-anchors the clock at the current office time, so changing speed doesn't make time jump
     const clock = withSpeed(this.clock(), speed, Date.now());
     this.setMeta("clock", JSON.stringify(clock));
     this.broadcast({ type: "clock", clock, serverNow: Date.now() });
@@ -167,6 +173,7 @@ export class Sandbox extends DurableObject<Env> {
   }
 
   async reset(): Promise<void> {
+    // Marking it as never created makes ensureFresh wipe it right away
     this.setMeta("createdAt", "0");
     this.ensureFresh();
     this.broadcast(this.snapshot());
@@ -183,11 +190,12 @@ export class Sandbox extends DurableObject<Env> {
   }
 
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
-    // Screens only listen; the one message they send is a keep-alive
+    // Screens only listen. The one message they send is a keep-alive ping
     if (message === "ping") socket.send(JSON.stringify({ type: "pong" }));
   }
 
   async webSocketClose(socket: WebSocket, code: number) {
+    // Finish the closing handshake from our side, so the browser sees a clean close
     socket.close(code, "closing");
   }
 }

@@ -14,17 +14,19 @@ interface Props {
   notify: (message: string) => void;
 }
 
+/** Circumference of the countdown ring (radius 96), used as its stroke dash length. */
 const RING = 2 * Math.PI * 96;
 
 /**
- * The tablet by a room's door. Big, calm and readable from a few metres: what the room is doing, the
- * meeting, and only the buttons that make sense right now. When a booking is waiting for check-in, a ring
- * counts down to the moment the room is given back.
+ * The tablet by a room's door, readable from a few metres: what the room is doing, the meeting, and only
+ * the buttons that make sense right now. When a booking is waiting for check-in, a ring counts down to the
+ * moment the room is released. Sizes come from vmin in panel.css, so the same layout fits any tablet or
+ * wall screen in either orientation without breakpoints for each size.
  */
 export function PanelPage({ office, room, notify }: Props) {
   const { now, bookings } = office;
   const view = useMemo(() => viewRoom(room, bookings, now), [room, bookings, now]);
-  const later = todayFor(bookings, room.id, now).filter((b) => b.start > now);
+  const later = todayFor(bookings, room.id, now).filter((booking) => booking.start > now);
 
   async function run(action: Action, success: string) {
     const result = await office.act(action);
@@ -32,9 +34,11 @@ export function PanelPage({ office, room, notify }: Props) {
   }
 
   const status = view.status;
+  // The meeting the panel talks about: the current one, or the next one if it starts soon
   const meeting =
     status.kind === "busy" || status.kind === "waiting" ? status.booking : status.kind === "soon" ? status.next : null;
 
+  // Words for a free room, replaced below for the other states
   let badge = "Free";
   let headline = view.freeFor > 0 ? `Free until ${hhmm(now + view.freeFor)}` : "Free";
   if (status.kind === "busy") [badge, headline] = ["In use", `Busy until ${hhmm(status.until)}`];
@@ -42,7 +46,8 @@ export function PanelPage({ office, room, notify }: Props) {
   if (status.kind === "soon") [badge, headline] = ["Starting soon", `Booked from ${hhmm(status.next.start)}`];
   if (status.kind === "free" && !status.next) headline = "Free for the rest of the day";
 
-  const bookable = [15, 30, 60].filter((m) => m <= view.freeFor);
+  // Only offer lengths that end before the next booking
+  const bookable = [15, 30, 60].filter((minutes) => minutes <= view.freeFor);
 
   return (
     <main className={`panel panel-${status.kind}`}>
@@ -67,6 +72,7 @@ export function PanelPage({ office, room, notify }: Props) {
                 r="96"
                 className="ring-value"
                 strokeDasharray={RING}
+                // The ring empties as the release deadline gets closer
                 strokeDashoffset={RING * (1 - Math.max(0, status.releasesAt - now) / RELEASE_AFTER)}
                 transform="rotate(-90 110 110)"
               />
@@ -113,12 +119,12 @@ export function PanelPage({ office, room, notify }: Props) {
           <p>Nothing else booked.</p>
         ) : (
           <ol>
-            {later.slice(0, 5).map((b) => (
-              <li key={b.id}>
+            {later.slice(0, 5).map((booking) => (
+              <li key={booking.id}>
                 <span>
-                  {hhmm(b.start)}–{hhmm(b.end)}
+                  {hhmm(booking.start)}–{hhmm(booking.end)}
                 </span>
-                <span>{b.private ? "Private" : b.title}</span>
+                <span>{booking.private ? "Private" : booking.title}</span>
               </li>
             ))}
           </ol>
