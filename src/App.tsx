@@ -6,6 +6,7 @@ import { useSession, type Session, type SessionApi } from "./lib/session";
 import { useOffice } from "./lib/useOffice";
 import { useToast } from "./lib/useToast";
 import { FacilitiesPage } from "./pages/FacilitiesPage";
+import { HealthPage } from "./pages/HealthPage";
 import { OfficePage } from "./pages/OfficePage";
 import { PanelPage } from "./pages/PanelPage";
 import { PanelsPage } from "./pages/PanelsPage";
@@ -44,7 +45,9 @@ function OfficeApp({ session, auth }: { session: Session; auth: SessionApi }) {
         ? "Door panels"
         : path === "/facilities"
           ? "Facilities"
-          : "Office";
+          : path === "/health"
+            ? "Meeting health"
+            : "Office";
     document.title = `${page} · Quorum`;
   }, [room, path]);
 
@@ -75,6 +78,8 @@ function OfficeApp({ session, auth }: { session: Session; auth: SessionApi }) {
       <Header office={office} path={path} session={session} onSignOut={auth.signOut} />
       {path === "/panels" ? (
         <PanelsPage office={office} />
+      ) : path === "/health" ? (
+        <HealthPage office={office} session={session} />
       ) : path === "/facilities" && session.role === "facilities" ? (
         <FacilitiesPage office={office} notify={toast.show} />
       ) : (

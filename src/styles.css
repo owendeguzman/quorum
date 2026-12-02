@@ -906,3 +906,142 @@ h3 {
     text-align: left;
   }
 }
+
+/* ---------- meeting health ---------- */
+.warn-text {
+  color: var(--waiting-ink) !important;
+  font-weight: 600;
+}
+.privacy {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.week {
+  display: grid;
+  grid-template-columns: 44px repeat(5, minmax(80px, 1fr));
+  gap: 6px;
+  min-width: 480px;
+}
+.week-hours {
+  position: relative;
+  margin-top: 22px;
+  height: 360px;
+}
+.week-hours span {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--muted);
+}
+.week-day {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.week-day-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: center;
+  height: 18px;
+}
+.week-col {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  height: 360px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.cal-block {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #fff;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cal-meeting {
+  background: var(--action);
+}
+.cal-b2b {
+  background: var(--waiting);
+}
+.recurring {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.recurring li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.rec-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.rec-cost {
+  font-family: var(--display);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rec-att {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.rec-att .bar-track {
+  width: 120px;
+  height: 6px;
+  flex: none;
+}
+.bar-low {
+  background: var(--waiting);
+}
+.rec-tip {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+/* Team busy map: five steps from light to dark, so it reads without colour too */
+.busy-0 {
+  background: #d6dff3;
+  color: var(--ink-2);
+}
+.busy-1 {
+  background: #a9bdeb;
+  color: var(--ink-2);
+}
+.busy-2 {
+  background: #6d8fe0;
+  color: #fff;
+}
+.busy-3 {
+  background: #2f5bd3;
+  color: #fff;
+}
+.busy-4 {
+  background: #142c6b;
+  color: #fff;
+}

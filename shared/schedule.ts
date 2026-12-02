@@ -151,13 +151,14 @@ const toMinute = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.s
 const teamMembers = (team: Team) => PEOPLE.filter((p) => p.team === team);
 
 /** Picks who's invited: the organizer, mostly their own team, sometimes someone from elsewhere. */
-function invite(rng: Random, organizer: Person, count: number): string[] {
+function invite(rng: Random, organizer: Person, count: number, isFree: (id: string) => boolean): string[] {
   const ids = [organizer.id];
   const own = teamMembers(organizer.team).filter((p) => p.id !== organizer.id);
-  while (ids.length < count) {
+  // Nobody is invited to two meetings at once; give up on a seat after a few tries rather than loop
+  for (let tries = 0; ids.length < count && tries < 60; tries++) {
     const pool = rng.chance(0.7) && own.length ? own : PEOPLE;
     const candidate = rng.pick(pool).id;
-    if (!ids.includes(candidate)) ids.push(candidate);
+    if (!ids.includes(candidate) && isFree(candidate)) ids.push(candidate);
   }
   return ids;
 }
@@ -188,13 +189,21 @@ export function generateWeek(seed: number): Booking[] {
   const rng = seeded(seed);
   const bookings: Booking[] = [];
 
+  // Everyone's calendar, so no one is booked into two meetings at the same time
+  const calendars = new Map<string, Array<[number, number]>>();
+  const freeBetween = (start: number, end: number) => (id: string) =>
+    !(calendars.get(id) ?? []).some(([from, to]) => from < end && start < to);
+  const reserve = (ids: string[], start: number, end: number) =>
+    ids.forEach((id) => calendars.set(id, [...(calendars.get(id) ?? []), [start, end]]));
+
   for (const r of RECURRING) {
     const room = ROOMS.find((x) => x.id === r.roomId)!;
     const organizer = teamMembers(r.team)[1];
     for (const day of r.days) {
       const start = day * 1440 + toMinute(r.start);
       const end = start + r.minutes;
-      const invitedIds = invite(rng, organizer, Math.min(r.invited, room.capacity));
+      const invitedIds = invite(rng, organizer, Math.min(r.invited, room.capacity), freeBetween(start, end));
+      reserve(invitedIds, start, end);
       bookings.push({
         id: `r-${day}-${r.roomId}-${toMinute(r.start)}`,
         roomId: r.roomId,
@@ -244,9 +253,16 @@ export function generateWeek(seed: number): Booking[] {
           continue;
         }
 
-        const organizer = rng.pick(PEOPLE);
-        const invitedIds = invite(rng, organizer, groupSize(rng, room));
         const start = cursor;
+        const isFree = freeBetween(start, end);
+        const available = PEOPLE.filter((p) => isFree(p.id));
+        if (!available.length) {
+          cursor += 15;
+          continue;
+        }
+        const organizer = rng.pick(available);
+        const invitedIds = invite(rng, organizer, groupSize(rng, room), isFree);
+        reserve(invitedIds, start, end);
         bookings.push({
           id: `s-${day}-${room.id}-${start % 1440}`,
           roomId: room.id,

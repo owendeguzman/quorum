@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type Role = "employee" | "facilities";
+export type Role = "employee" | "teamlead" | "facilities";
 
 export interface Session {
   name: string;
@@ -9,7 +9,11 @@ export interface Session {
   email: string | null;
 }
 
-export const ROLE_LABEL: Record<Role, string> = { employee: "Employee", facilities: "Facilities manager" };
+export const ROLE_LABEL: Record<Role, string> = {
+  employee: "Employee",
+  teamlead: "Team lead",
+  facilities: "Facilities manager",
+};
 
 type Result = { ok: true } | { ok: false; reason: string };
 

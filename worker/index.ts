@@ -73,7 +73,8 @@ export default {
       }
       if (pathname === "/api/auth/demo" && request.method === "POST") {
         const role = (body as { role?: unknown } | null)?.role;
-        if (role !== "employee" && role !== "facilities") return json({ ok: false, reason: "Unknown role." }, 400);
+        if (role !== "employee" && role !== "teamlead" && role !== "facilities")
+          return json({ ok: false, reason: "Unknown role." }, 400);
         startSession(await accounts.demo(role as Role));
         return json({ ok: true });
       }
@@ -115,6 +116,14 @@ export default {
       if (request.method === "POST" && pathname === "/api/reset") {
         await sandbox.reset();
         return json({ ok: true });
+      }
+
+      // ---------- meeting health: your own numbers; team totals for team leads only ----------
+      if (pathname === "/api/health" && request.method === "GET") {
+        const wantsTeam = new URL(request.url).searchParams.get("view") === "team";
+        if (wantsTeam && session.role !== "teamlead")
+          return json({ ok: false, reason: "Only team leads can see team totals." }, 403);
+        return json(await sandbox.health(session.name, wantsTeam));
       }
 
       // ---------- facilities only ----------

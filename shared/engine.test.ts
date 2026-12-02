@@ -142,3 +142,14 @@ describe("visitor actions", () => {
     expect(check({ type: "cancel", bookingId: "b1" }, [ghost], at(1, "09:00")).ok).toBe(false);
   });
 });
+
+describe("people in the simulated week", () => {
+  it("are never invited to two meetings at the same time", () => {
+    const byPerson = new Map<string, Booking[]>();
+    for (const b of week) for (const id of b.invitedIds) byPerson.set(id, [...(byPerson.get(id) ?? []), b]);
+    for (const meetings of byPerson.values()) {
+      const sorted = meetings.sort((a, b) => a.start - b.start);
+      for (let i = 1; i < sorted.length; i++) expect(sorted[i].start).toBeGreaterThanOrEqual(sorted[i - 1].end);
+    }
+  });
+});

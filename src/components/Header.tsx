@@ -38,6 +38,9 @@ export function Header({
         <a {...link("/panels")} aria-current={path === "/panels" ? "page" : undefined}>
           Door panels
         </a>
+        <a {...link("/health")} aria-current={path === "/health" ? "page" : undefined}>
+          Meeting health
+        </a>
         {session.role === "facilities" && (
           <a {...link("/facilities")} aria-current={path === "/facilities" ? "page" : undefined}>
             Facilities

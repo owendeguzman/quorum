@@ -56,6 +56,10 @@ export function SignInPage({ auth }: { auth: SessionApi }) {
             <strong>As an employee</strong>
             <span>Maja Holm, Product. Find a room, book it, check in.</span>
           </button>
+          <button type="button" className="demo-choice" disabled={busy} onClick={() => demo("teamlead")}>
+            <strong>As a team lead</strong>
+            <span>Lars Mikkelsen, Product. Plus the team's meeting totals, never anyone's calendar.</span>
+          </button>
           <button type="button" className="demo-choice" disabled={busy} onClick={() => demo("facilities")}>
             <strong>As a facilities manager</strong>
             <span>Jonas Berg, Operations. Everything above, plus where room time is wasted.</span>

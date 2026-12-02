@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { checkSignUp, hashPassword, hashToken, randomHex, verifyPassword } from "./password";
 
-export type Role = "employee" | "facilities";
+export type Role = "employee" | "teamlead" | "facilities";
 
 export interface Session {
   name: string;
@@ -18,6 +18,7 @@ const LOCKOUT_MS = 15 * 60 * 1000;
 /** The demo people you can try the app as, without an account. */
 export const DEMO_PEOPLE: Record<Role, { name: string }> = {
   employee: { name: "Maja Holm" },
+  teamlead: { name: "Lars Mikkelsen" },
   facilities: { name: "Jonas Berg" },
 };
 

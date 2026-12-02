@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { applyActions, check, type Action, type Check, type StoredAction } from "../shared/actions";
 import type { ServerMessage } from "../shared/messages";
 import { DEMO_SEED, generateWeek, type Booking } from "../shared/schedule";
+import { personalHealth, teamHealth, type PersonalHealth, type TeamHealth } from "../shared/health";
+import { PEOPLE, YOU } from "../shared/office";
 import { facilitiesStats, type FacilitiesStats, type Period } from "../shared/stats";
 import { SPEEDS, START_WORK, weekMinuteFromWork, withSpeed, workNow, type OfficeClock } from "../shared/time";
 
@@ -99,6 +101,25 @@ export class Sandbox extends DurableObject<Env> {
     this.ensureFresh();
     const { t, bookings } = this.present();
     return { ...facilitiesStats(bookings, t, period), hourlyCost: this.hourlyCost() };
+  }
+
+  /**
+   * Meeting health for the person asking, by name. People with their own account aren't in the demo
+   * office's calendar, so they see Maja's week instead, and are told so.
+   */
+  async health(
+    name: string,
+    includeTeam: boolean,
+  ): Promise<{ me: PersonalHealth; standIn: boolean; team: TeamHealth | null }> {
+    this.ensureFresh();
+    const { t, bookings } = this.present();
+    const person = PEOPLE.find((p) => p.name === name) ?? YOU;
+    const cost = this.hourlyCost();
+    return {
+      me: personalHealth(bookings, person.id, cost, t),
+      standIn: person.name !== name,
+      team: includeTeam ? teamHealth(bookings, person.team, cost, t) : null,
+    };
   }
 
   /** What an hour of one person's time costs, for meeting costs. Set by facilities. */
