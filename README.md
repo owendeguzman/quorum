@@ -1,5 +1,7 @@
 # Quorum
 
+[![CI](https://github.com/owendeguzman/quorum/actions/workflows/ci.yml/badge.svg)](https://github.com/owendeguzman/quorum/actions/workflows/ci.yml)
+
 A live demo office for the problem nobody solves well: **rooms and time that are booked, but wasted.**
 
 One simulated office, three ways of looking at it: the employee who needs a room now, the tablet by the room's door, and the people who want to know where space and time go.
