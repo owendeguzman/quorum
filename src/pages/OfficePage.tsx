@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { Action } from "../../shared/actions";
 import { EQUIPMENT, roomById, type Equipment } from "../../shared/office";
 import type { Booking } from "../../shared/schedule";
@@ -31,6 +31,10 @@ export function OfficePage({ office, notify }: Props) {
   const [selected, setSelected] = useState("india");
   const [people, setPeople] = useState(4);
   const [needs, setNeeds] = useState<Equipment[]>(["Screen"]);
+  // On a phone the plan would be too small to read, so the list is the default there
+  const [layout, setLayout] = useState<"map" | "list">(() =>
+    window.matchMedia("(max-width: 640px)").matches ? "list" : "map",
+  );
 
   const views = useMemo(() => viewAll(bookings, now), [bookings, now]);
   const matches = useMemo(() => findRooms(views, people, needs), [views, people, needs]);
@@ -49,6 +53,14 @@ export function OfficePage({ office, notify }: Props) {
             <h1 id="plan-title" style={{ fontSize: 22 }}>
               Floor 3, right now
             </h1>
+            <div className="segmented" role="group" aria-label="Show the floor as">
+              <button type="button" aria-pressed={layout === "map"} onClick={() => setLayout("map")}>
+                Map
+              </button>
+              <button type="button" aria-pressed={layout === "list"} onClick={() => setLayout("list")}>
+                List
+              </button>
+            </div>
             <ul className="legend" aria-label="Legend">
               {LEGEND.map((look) => (
                 <li key={look}>
@@ -58,7 +70,11 @@ export function OfficePage({ office, notify }: Props) {
               ))}
             </ul>
           </div>
-          <FloorPlan views={views} selected={selected} matches={matches} onSelect={setSelected} />
+          {layout === "map" ? (
+            <FloorPlan views={views} selected={selected} matches={matches} onSelect={setSelected} />
+          ) : (
+            <RoomList views={views} selected={selected} matches={matches} onSelect={setSelected} />
+          )}
         </div>
         <RoomDetail view={views.find((v) => v.room.id === selected)!} bookings={bookings} now={now} />
       </section>
@@ -81,6 +97,67 @@ export function OfficePage({ office, notify }: Props) {
   );
 }
 
+const PLAN_WIDTH = 860;
+const PLAN_HEIGHT = 520;
+
+/**
+ * The plan is drawn at a fixed 860 × 520, like a drawing, and scaled to fit the space it's given, so the
+ * rooms keep their shapes and positions on any screen. Never scaled up, so text stays crisp.
+ */
+function useFitWidth(ref: RefObject<HTMLDivElement | null>, width: number): number {
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setScale(Math.min(1, entry.contentRect.width / width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, width]);
+  return scale;
+}
+
+/** The same rooms as a list: easier to read and tap on a phone. Rooms you could use now come first. */
+function RoomList({
+  views,
+  selected,
+  matches,
+  onSelect,
+}: {
+  views: RoomView[];
+  selected: string;
+  matches: RoomView[];
+  onSelect: (id: string) => void;
+}) {
+  const order: Look[] = ["free", "released", "soon", "waiting", "busy", "mine"];
+  const sorted = [...views].sort(
+    (a, b) => order.indexOf(a.look) - order.indexOf(b.look) || b.room.capacity - a.room.capacity,
+  );
+  const matchIds = new Set(matches.map((m) => m.room.id));
+  return (
+    <ul className="room-list">
+      {sorted.map((v) => (
+        <li key={v.room.id}>
+          <button
+            type="button"
+            className={`room-row${matchIds.has(v.room.id) ? " match" : ""}`}
+            aria-pressed={selected === v.room.id}
+            onClick={() => onSelect(v.room.id)}
+          >
+            <span className={`room-dot look-${v.look}`} aria-hidden="true" />
+            <span className="room-row-main">
+              <span className="room-row-name">
+                {v.room.name} <span className="muted">· {v.room.capacity} seats</span>
+              </span>
+              <span className="room-row-line">{v.line}</span>
+            </span>
+            <span className={`badge look-${v.look}`}>{LOOK_LABEL[v.look]}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function FloorPlan({
   views,
   selected,
@@ -93,9 +170,11 @@ function FloorPlan({
   onSelect: (id: string) => void;
 }) {
   const matchIds = new Set(matches.map((m) => m.room.id));
+  const frame = useRef<HTMLDivElement>(null);
+  const scale = useFitWidth(frame, PLAN_WIDTH);
   return (
-    <div className="plan-scroll">
-      <div className="plan">
+    <div className="plan-frame" ref={frame} style={{ height: PLAN_HEIGHT * scale }}>
+      <div className="plan" style={{ transform: `scale(${scale})` }}>
         <div className="plan-label" style={{ left: 20, top: 190, width: 820, height: 60 }} aria-hidden="true">
           Corridor
         </div>

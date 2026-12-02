@@ -7,55 +7,64 @@
   --p-line: #232a34;
   --p-ink: #eef1f4;
   --p-muted: #9aa4b1;
+  /* Everything is sized from the screen's shorter side, so the same panel reads well on a 7" tablet,
+     a 13" tablet or a wall display, in landscape or portrait. */
+  --u: 1vmin;
   min-height: 100vh;
   min-height: 100dvh;
   box-sizing: border-box;
-  padding: clamp(20px, 4vw, 44px) clamp(20px, 4vw, 52px);
+  padding: clamp(16px, calc(var(--u) * 5), 64px);
   background: var(--p-bg);
   color: var(--p-ink);
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(240px, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 28px 48px;
+  grid-template-areas:
+    "head head"
+    "status later"
+    "actions actions";
+  gap: clamp(16px, calc(var(--u) * 4), 56px) clamp(20px, calc(var(--u) * 5), 64px);
 }
 .panel-head {
-  grid-column: 1 / -1;
+  grid-area: head;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 16px;
+  flex-wrap: wrap;
 }
 .panel-room {
   display: flex;
   align-items: baseline;
-  gap: 14px;
+  gap: 4px 14px;
   flex-wrap: wrap;
 }
 .panel-room h1 {
-  font-size: 36px;
+  font-size: clamp(24px, calc(var(--u) * 5), 64px);
 }
 .panel-room span,
-.panel-later p,
-.panel-meeting span {
+.panel-meeting span,
+.panel-later p {
   color: var(--p-muted);
-  font-size: 18px;
+  font-size: clamp(14px, calc(var(--u) * 2.3), 26px);
 }
 .panel-clock {
   font-family: var(--display);
-  font-size: 30px;
+  font-size: clamp(20px, calc(var(--u) * 4.2), 52px);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .panel-status {
+  grid-area: status;
   display: flex;
-  gap: 40px;
+  gap: clamp(20px, calc(var(--u) * 5), 64px);
   align-items: center;
   min-width: 0;
 }
 .panel-words {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: clamp(8px, calc(var(--u) * 1.8), 22px);
   min-width: 0;
 }
 .panel-badge {
@@ -63,14 +72,14 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 14px 6px 10px;
+  padding: 0.4em 0.9em 0.4em 0.65em;
   border-radius: 999px;
-  font-size: 16px;
+  font-size: clamp(14px, calc(var(--u) * 2.2), 24px);
   font-weight: 600;
 }
 .panel-badge span {
-  width: 10px;
-  height: 10px;
+  width: 0.6em;
+  height: 0.6em;
   border-radius: 50%;
   background: currentColor;
 }
@@ -91,9 +100,10 @@
   color: #f2b451;
 }
 .panel-words h2 {
-  font-size: clamp(40px, 6vw, 64px);
+  font-size: clamp(32px, calc(var(--u) * 8.5), 112px);
   line-height: 1.02;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 .panel-meeting {
   display: flex;
@@ -101,22 +111,27 @@
   gap: 4px;
 }
 .panel-meeting strong {
-  font-size: 24px;
+  font-size: clamp(18px, calc(var(--u) * 3.1), 36px);
   font-weight: 500;
 }
 .panel-note {
   margin: 0;
-  padding: 12px 16px;
+  padding: 0.75em 1em;
   border-radius: 12px;
   background: #17301f;
   color: #bdebcf;
-  font-size: 16px;
+  font-size: clamp(14px, calc(var(--u) * 2.1), 22px);
 }
 .ring {
   position: relative;
-  width: 220px;
-  height: 220px;
+  width: clamp(130px, calc(var(--u) * 30), 340px);
+  aspect-ratio: 1;
   flex: none;
+}
+.ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .ring-track {
   fill: none;
@@ -141,25 +156,28 @@
 }
 .ring-text strong {
   font-family: var(--display);
-  font-size: 44px;
+  font-size: clamp(28px, calc(var(--u) * 6), 72px);
   font-variant-numeric: tabular-nums;
 }
 .ring-text span {
-  font-size: 15px;
+  font-size: clamp(12px, calc(var(--u) * 2), 20px);
   color: var(--p-muted);
 }
 .panel-later {
+  grid-area: later;
   background: var(--p-raised);
   border: 1px solid var(--p-line);
-  border-radius: 20px;
-  padding: 24px;
+  border-radius: clamp(12px, calc(var(--u) * 2.4), 28px);
+  padding: clamp(14px, calc(var(--u) * 3), 36px);
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 0;
+  overflow: auto;
 }
 .panel-later h2 {
   font-family: var(--sans);
-  font-size: 16px;
+  font-size: clamp(14px, calc(var(--u) * 2.1), 22px);
   font-weight: 500;
   color: var(--p-muted);
 }
@@ -173,11 +191,11 @@
 }
 .panel-later li {
   display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
+  grid-template-columns: 7.5em minmax(0, 1fr);
   gap: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--p-line);
-  font-size: 18px;
+  font-size: clamp(15px, calc(var(--u) * 2.3), 26px);
   font-variant-numeric: tabular-nums;
 }
 .panel-back {
@@ -189,19 +207,19 @@
   color: var(--p-ink);
 }
 .panel-actions {
-  grid-column: 1 / -1;
+  grid-area: actions;
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: clamp(10px, calc(var(--u) * 1.8), 24px);
 }
 .p-btn {
-  min-height: 72px;
-  padding: 14px 28px;
-  border-radius: 16px;
+  min-height: clamp(56px, calc(var(--u) * 10), 112px);
+  padding: 0.6em 1.4em;
+  border-radius: clamp(12px, calc(var(--u) * 2), 24px);
   border: 1px solid #3a4350;
   background: var(--p-raised);
   color: var(--p-ink);
-  font-size: 20px;
+  font-size: clamp(17px, calc(var(--u) * 2.9), 32px);
   font-weight: 500;
   cursor: pointer;
 }
@@ -222,10 +240,23 @@
   outline-offset: 3px;
 }
 
-@media (max-width: 820px) {
+/* Portrait tablets and phones: one column, the buttons right under the status where a hand reaches */
+@media (orientation: portrait), (max-width: 760px) {
   .panel {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "status"
+      "actions"
+      "later";
   }
+  .panel-actions .p-btn {
+    flex: 1 1 200px;
+  }
+}
+/* Narrow screens: the countdown ring goes above the words instead of beside them */
+@media (max-width: 560px) {
   .panel-status {
     flex-direction: column;
     align-items: flex-start;

@@ -59,7 +59,7 @@ export function PanelPage({ office, room, notify }: Props) {
       <section className="panel-status" aria-live="polite">
         {status.kind === "waiting" && (
           <div className="ring" role="timer" aria-label={`Released in ${countdown(status.releasesAt - now)}`}>
-            <svg width="220" height="220" viewBox="0 0 220 220" aria-hidden="true">
+            <svg viewBox="0 0 220 220" aria-hidden="true">
               <circle cx="110" cy="110" r="96" className="ring-track" />
               <circle
                 cx="110"

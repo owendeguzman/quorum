@@ -277,14 +277,19 @@ h3 {
   height: 12px;
   border-radius: 3px;
 }
-.plan-scroll {
-  overflow-x: auto;
+.plan-frame {
+  position: relative;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
 }
 .plan {
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 860px;
   height: 520px;
-  margin: 0 auto;
+  transform-origin: 0 0;
   border: 2px solid var(--ink-2);
   border-radius: 6px;
   background-color: #e2e6ea;
@@ -536,14 +541,116 @@ h3 {
   z-index: 10;
 }
 
+/* ---------- room list (phones, or by choice) ---------- */
+.room-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.room-row {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.room-row.match {
+  border-color: var(--action);
+}
+.room-row[aria-pressed="true"] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.room-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  flex: none;
+}
+.room-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.room-row-name {
+  font-weight: 600;
+}
+.room-row-line {
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- smaller screens ---------- */
+/* Tablets: the side column drops below the map, so it uses the full width with its cards side by side */
+@media (max-width: 1100px) {
+  .side-col {
+    max-width: none;
+    flex-basis: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .side-col > * {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+}
 @media (max-width: 760px) {
   .header,
   .page {
     padding-left: 16px;
     padding-right: 16px;
   }
+  .header {
+    gap: 10px 16px;
+  }
   .header-end {
     margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .you {
+    display: none;
+  }
+  /* Finding a room is the main thing on a phone, so it comes before the map */
+  .side-col {
+    order: -1;
+    max-width: none;
+  }
+  .card {
+    padding: 14px;
+  }
+  .detail {
+    flex-direction: column;
+  }
+  .slot {
+    grid-template-columns: 1fr auto;
+  }
+  .slot > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+@media (max-width: 420px) {
+  .brand .muted {
+    display: none;
+  }
+  .segmented button {
+    padding: 4px 8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
