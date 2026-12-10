@@ -1,0 +1,77 @@
+/* The privacy page, in Quorum's colours. A separate file because the CSP allows no inline styles. */
+:root {
+  --ground: #d4d9df;
+  --surface: #eaedf0;
+  --line: #c8cfd7;
+  --ink: #121820;
+  --ink-2: #2a323c;
+  --muted: #515b68;
+  --action: #2f5bd3;
+  --action-ink: #1d3c91;
+  color-scheme: light;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink-2);
+  font:
+    15px/1.55 Inter,
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 720px;
+  margin: clamp(16px, 5vw, 56px) auto;
+  padding: clamp(20px, 4vw, 36px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+h1,
+h2 {
+  font-family: "Space Grotesk", Inter, system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+h1 {
+  margin: 4px 0 8px;
+  font-size: clamp(26px, 4vw, 34px);
+  line-height: 1.1;
+}
+h2 {
+  margin: 28px 0 6px;
+  font-size: 18px;
+}
+p,
+ul {
+  margin: 0 0 10px;
+}
+li {
+  margin-bottom: 6px;
+}
+code {
+  font-size: 13px;
+}
+a {
+  color: var(--action);
+}
+a:hover {
+  color: var(--action-ink);
+}
+a:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+.back {
+  font-size: 13px;
+  font-weight: 500;
+}
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}

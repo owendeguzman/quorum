@@ -741,6 +741,18 @@ h3 {
   background: var(--waiting-tint);
   color: var(--waiting-ink);
 }
+.small-print {
+  align-self: flex-start;
+  font-size: 12px;
+}
+.app-footer {
+  padding: 0 28px 24px;
+}
+@media (max-width: 760px) {
+  .app-footer {
+    padding: 0 16px 20px;
+  }
+}
 .form-inline {
   flex-direction: row;
   flex-wrap: wrap;

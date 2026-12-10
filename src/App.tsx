@@ -87,6 +87,12 @@ function OfficeApp({ session, auth }: { session: Session; auth: SessionApi }) {
       ) : (
         <OfficePage office={office} notify={toast.show} />
       )}
+      {/* A plain link, not link(): the privacy page is a static file outside the app */}
+      <footer className="app-footer">
+        <a className="small-print" href="/privacy">
+          Privacy
+        </a>
+      </footer>
       {toastView}
     </>
   );

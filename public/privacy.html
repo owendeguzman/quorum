@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23121820'/><rect x='7' y='7' width='8' height='8' rx='2' fill='%2357c48f'/><rect x='17' y='7' width='8' height='8' rx='2' fill='%23e7eaee'/><rect x='7' y='17' width='8' height='8' rx='2' fill='%23e7eaee'/><rect x='17' y='17' width='8' height='8' rx='2' fill='%23f2a93b'/></svg>"
+    />
+    <link rel="stylesheet" href="/privacy.css" />
+    <title>Privacy · Quorum</title>
+  </head>
+  <body>
+    <main>
+      <a class="back" href="/">Back to Quorum</a>
+      <h1>Privacy</h1>
+
+      <h2>Who runs this site</h2>
+      <p>
+        Quorum is a demo I built and run myself. I'm Owen De Guzman and I live in Denmark. You can reach me at
+        <a href="mailto:owen.j.de.guzman@gmail.com">owen.j.de.guzman@gmail.com</a>.
+      </p>
+
+      <h2>What is stored and for how long</h2>
+      <p>Two cookies, set once you sign in or try the demo. Page scripts can't read either of them.</p>
+      <ul>
+        <li>
+          <code>quorum_session</code> holds a random sign-in token for 7 days, or until you sign out. The server keeps
+          only a hash of it, with your name and role.
+        </li>
+        <li>
+          <code>quorum_sandbox</code> holds a random id for your own copy of the demo office, for 24 hours. That copy
+          stores the bookings and check-ins you make, with your name on your bookings, and is deleted a day after it
+          starts.
+        </li>
+      </ul>
+      <p>
+        If you create an account, I store your name, email address, role and a salted hash of your password. Accounts
+        are deleted after 30 days. When a password is typed wrong, I keep the email address that was typed and your IP
+        address for 15 minutes, to stop password guessing. Both clean-ups run the next time anyone signs in or signs up,
+        so on a quiet day the data can stay a little longer.
+      </p>
+      <p>The site doesn't use localStorage or any other storage in your browser.</p>
+
+      <h2>What other services receive</h2>
+      <p>
+        Cloudflare hosts the site. It handles your IP address to serve the pages and to count requests per IP address,
+        which keeps anyone from flooding the demo. Cloudflare also keeps a short log of requests to the app's API, which
+        I use to find errors. Scripts and fonts come from this site, so your browser talks to no other service.
+      </p>
+
+      <h2>Tracking</h2>
+      <p>I don't use analytics or ads, and neither cookie is used to track you.</p>
+
+      <h2>Your data and your rights</h2>
+      <p>
+        I keep account data because you asked for an account and it's needed to sign you in (GDPR article 6(1)(b)). The
+        failed sign-in records, rate limits and logs keep the site secure, which is my legitimate interest (article
+        6(1)(f)).
+      </p>
+      <p>
+        You can email me to get a copy of your data, correct it or delete it. There's no delete button in the app yet,
+        so email me, or wait: the account is deleted after 30 days anyway. If you think I've handled your data wrongly,
+        you can complain to Datatilsynet at <a href="https://www.datatilsynet.dk">datatilsynet.dk</a>.
+      </p>
+
+      <p class="muted">Last updated 10 December 2026.</p>
+    </main>
+  </body>
+</html>
