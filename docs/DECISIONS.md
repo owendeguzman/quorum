@@ -28,7 +28,7 @@
 
 ## Accounts without a library
 
-**Why:** the Workers runtime has Web Crypto built in. PBKDF2 at the runtime's maximum of 100 000 iterations with a salt per user, session tokens stored only as a SHA-256 hash, constant-time comparison, a lockout after five failures, and the same answer whether or not an email exists. Small enough to read in one sitting.
+**Why:** the Workers runtime has Web Crypto built in. PBKDF2 at the runtime's maximum of 100 000 iterations with a salt per user, session tokens stored only as a SHA-256 hash, constant-time comparison, a lockout after five failures from one IP address (per address, so nobody can lock someone else out on purpose), and answers on both sign-in and sign-up that don't reveal whether an email has an account. Small enough to read in one sitting.
 
 ## Rooms named after countries
 
@@ -36,6 +36,6 @@ Big countries for big rooms (Canada seats 14), small countries for phone booths 
 
 ## Rate limits and short-lived accounts
 
-**Decision:** per-IP rate limits (10 sign-in or sign-up attempts a minute, 120 bookings and other changes a minute) using Cloudflare's rate-limiting binding, and accounts deleted after 30 days.
+**Decision:** per-IP rate limits (10 sign-in or sign-up attempts a minute, 120 bookings and other changes a minute, 20 new sandboxes a minute, 300 signed-in reads a minute) using Cloudflare's rate-limiting binding, and accounts deleted after 30 days.
 
 **Why:** the code is public, so anyone can see that each sign-in runs a deliberately slow hash. Without a limit, a script could burn through the free plan or fill the accounts database. And a demo has no business keeping strangers' email addresses for good, so the sign-up form says what happens to them and the server makes it true.

@@ -54,6 +54,13 @@ export async function hashToken(token: string): Promise<string> {
   return toHex(await crypto.subtle.digest("SHA-256", encoder.encode(token)));
 }
 
+/**
+ * Sign-up's answer when the account can't be made. The same words for a taken email as for any other
+ * refusal, so the form can't be used to check whether someone has an account, and a real user still knows
+ * what to do. Form mistakes (a short password, say) get their own message, which reveals nothing.
+ */
+export const SIGN_UP_REFUSED = "Couldn't create that account. If you already have one, sign in.";
+
 export interface SignUp {
   name: string;
   email: string;

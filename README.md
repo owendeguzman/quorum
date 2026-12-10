@@ -54,9 +54,9 @@ Finding a room is the main thing on a phone, so it comes first, and the floor is
 ## How it works
 
 - **The office is a pure function of time.** A seeded generator creates a whole week of bookings, including how each meeting goes: who checks in, who never shows up, who ends early. No one is in two meetings at once. Every room's state at any moment is calculated from that, so there's no simulation loop to run, and tests can check any moment of the week exactly.
-- **Each visitor gets their own sandbox**: a Cloudflare Durable Object with SQLite, named by a random id in a cookie, that stores only what that visitor did and the office clock. It's wiped after a day.
+- **Each visitor gets their own sandbox**: a Cloudflare Durable Object with SQLite, named by a random id in a cookie, that stores only what that visitor did and the office clock. It's deleted after a day, even if the visitor never comes back.
 - **Live updates over WebSockets**: every open screen is connected to the sandbox, and every change is pushed to all of them. Book on the map and the door panel in another tab updates within a second.
-- **Accounts and roles, checked on the server.** Passwords are hashed with PBKDF2 and a salt each; sessions are HttpOnly cookies stored only as a hash; five wrong passwords lock an email out for 15 minutes. Sign-in, sign-up and bookings are rate-limited per IP address, and accounts are deleted after 30 days. Facilities numbers, settings and team totals are only sent to the roles allowed to see them.
+- **Accounts and roles, checked on the server.** Passwords are hashed with PBKDF2 and a salt each; sessions are HttpOnly cookies stored only as a hash; five wrong passwords from one IP address lock that email out for that address for 15 minutes. Sign-in, sign-up, bookings and new sandboxes are rate-limited per IP address, request bodies are capped at 8 KB, and accounts are deleted after 30 days. Facilities numbers, settings and team totals are only sent to the roles allowed to see them.
 - **The clock runs fast** (pause, 1×, 10×, 60×) and skips nights, so a morning plays out in a minute.
 
 The reasoning behind these choices is in [docs/DECISIONS.md](docs/DECISIONS.md).

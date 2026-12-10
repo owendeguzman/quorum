@@ -1,5 +1,6 @@
 import { parseAction } from "../shared/actions";
 import type { Role, Session } from "./accounts";
+import { readJsonBody } from "./body";
 
 export { Sandbox } from "./sandbox";
 export { Accounts } from "./accounts";
@@ -55,8 +56,15 @@ export default {
     // All accounts live in one Durable Object, so there is a single source of truth for users and sessions
     const accounts = env.ACCOUNTS.get(env.ACCOUNTS.idFromName("accounts"));
     const token = cookie(request, SESSION_COOKIE);
-    // Check the token's shape first, so junk cookies never reach the accounts object
-    const session: Session | null = token && SESSION_TOKEN.test(token) ? await accounts.session(token) : null;
+    const ipAddress = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    const tooMany = () => json({ ok: false, reason: "Too many requests. Wait a minute and try again." }, 429);
+    // Check the token's shape first, so junk cookies never reach the accounts object. Well-formed ones still
+    // do, and every account check goes to that one object, so reads with a session cookie get a generous
+    // per-IP limit too (POSTs are limited below).
+    const wellFormedToken = token !== null && SESSION_TOKEN.test(token);
+    if (wellFormedToken && request.method !== "POST" && !(await env.READ_LIMITER.limit({ key: ipAddress })).success)
+      return tooMany();
+    const session: Session | null = wellFormedToken ? await accounts.session(token) : null;
     const startSession = (newToken: string) =>
       headers.append("Set-Cookie", cookieHeader(SESSION_COOKIE, newToken, 7 * 24 * 60 * 60));
 
@@ -66,12 +74,16 @@ export default {
       // Rate limits per IP address, so a script can't flood sign-ups, guess passwords (each guess runs a
       // deliberately slow hash) or fill a sandbox. Sign-in and sign-up get a tighter limit than bookings.
       if (request.method === "POST") {
-        const ipAddress = request.headers.get("CF-Connecting-IP") ?? "unknown";
         const limiter = pathname.startsWith("/api/auth/") ? env.AUTH_LIMITER : env.WRITE_LIMITER;
         const { success } = await limiter.limit({ key: ipAddress });
-        if (!success) return json({ ok: false, reason: "Too many requests. Wait a minute and try again." }, 429);
+        if (!success) return tooMany();
       }
-      const body = request.method === "POST" ? await request.json().catch(() => null) : null;
+      let body: unknown = null;
+      if (request.method === "POST") {
+        const read = await readJsonBody(request);
+        if (!read.ok) return json({ ok: false, reason: read.reason }, read.status);
+        body = read.body;
+      }
 
       // ---------- accounts ----------
       if (pathname === "/api/auth/me" && request.method === "GET") return json({ session });
@@ -83,7 +95,7 @@ export default {
         return json({ ok: true });
       }
       if (pathname === "/api/auth/signin" && request.method === "POST") {
-        const result = await accounts.signIn(body);
+        const result = await accounts.signIn(body, ipAddress);
         if (!result.ok) return json(result, 401);
         startSession(result.value);
         return json({ ok: true });
@@ -108,6 +120,8 @@ export default {
       // two people trying the demo at the same time from seeing each other's bookings.
       let sandboxId = cookie(request, SANDBOX_COOKIE);
       if (!sandboxId || !HEX_ID.test(sandboxId)) {
+        // Each new id makes a new Durable Object, so limit how often one IP can start a sandbox
+        if (!(await env.SANDBOX_LIMITER.limit({ key: ipAddress })).success) return tooMany();
         sandboxId = crypto.randomUUID().replace(/-/g, "");
         headers.append("Set-Cookie", cookieHeader(SANDBOX_COOKIE, sandboxId, 24 * 60 * 60));
       }

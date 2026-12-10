@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { checkSignUp, hashPassword, hashToken, randomHex, verifyPassword } from "./password";
+import { SIGN_UP_REFUSED, checkSignUp, hashPassword, hashToken, randomHex, verifyPassword } from "./password";
 
 export type Role = "employee" | "teamlead" | "facilities";
 
@@ -15,7 +15,7 @@ const SESSION_DAYS = 7;
 /** Accounts are deleted after this, so the demo doesn't keep strangers' email addresses for good. */
 const ACCOUNT_DAYS = 30;
 const MAX_FAILED_LOGINS = 5;
-/** How long an email stays locked after too many wrong passwords. Also the window the failures are counted in. */
+/** How long an email stays locked (for one IP) after too many wrong passwords. Also the window failures count in. */
 const LOCKOUT_MS = 15 * 60 * 1000;
 
 /** The demo people you can try the app as, without an account. */
@@ -33,8 +33,11 @@ type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
  * - New accounts are employees; the facilities role is given by an admin (in the demo, through the
  *   one-click "Try as facilities manager").
  * - Session tokens are random and stored only as a hash.
- * - Five wrong passwords lock an email out for 15 minutes, and the answer is the same whether or not the
- *   email exists, so the sign-in form can't be used to find out who has an account.
+ * - Five wrong passwords from one IP address lock that email out for that address for 15 minutes. The
+ *   lock is per email and IP, so someone else can't lock a person out of their own account by typing
+ *   wrong passwords on purpose; guessing from many addresses is slowed by the per-IP limit in the Worker.
+ * - Neither form reveals who has an account: sign-in gives one answer for a wrong password and an unknown
+ *   email, and sign-up gives the same answer for a taken email as for any other refusal.
  */
 export class Accounts extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -56,10 +59,13 @@ export class Accounts extends DurableObject<Env> {
         demo INTEGER NOT NULL,
         expires_at INTEGER NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS failed_logins (
-        email TEXT PRIMARY KEY,
+      DROP TABLE IF EXISTS failed_logins;
+      CREATE TABLE IF NOT EXISTS login_failures (
+        email TEXT NOT NULL,
+        ip TEXT NOT NULL,
         count INTEGER NOT NULL,
-        first_at INTEGER NOT NULL
+        first_at INTEGER NOT NULL,
+        PRIMARY KEY (email, ip)
       );
     `);
   }
@@ -83,17 +89,20 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /**
-   * Deletes accounts older than ACCOUNT_DAYS, with their sessions and any failed-login counts. Run on
-   * every sign-up and sign-in, so personal data never outlives the promise on the sign-in page.
+   * Deletes accounts older than ACCOUNT_DAYS, with their sessions and any failed-login counts, and
+   * failed-login counts whose window has ended (most are for emails with no account, so nothing else would
+   * ever remove them). Run on every sign-up and sign-in, so personal data never outlives the promise on the
+   * sign-in page.
    */
   private forgetOldAccounts() {
+    this.ctx.storage.sql.exec("DELETE FROM login_failures WHERE first_at < ?", Date.now() - LOCKOUT_MS);
     const cutoff = Date.now() - ACCOUNT_DAYS * 24 * 60 * 60 * 1000;
     const oldUsers = this.ctx.storage.sql
       .exec<{ id: string; email: string }>("SELECT id, email FROM users WHERE created_at < ?", cutoff)
       .toArray();
     for (const user of oldUsers) {
       this.ctx.storage.sql.exec("DELETE FROM sessions WHERE user_id = ?", user.id);
-      this.ctx.storage.sql.exec("DELETE FROM failed_logins WHERE email = ?", user.email);
+      this.ctx.storage.sql.exec("DELETE FROM login_failures WHERE email = ?", user.email);
       this.ctx.storage.sql.exec("DELETE FROM users WHERE id = ?", user.id);
     }
   }
@@ -101,23 +110,26 @@ export class Accounts extends DurableObject<Env> {
   async signUp(input: unknown): Promise<Result<string>> {
     this.forgetOldAccounts();
     const checked = checkSignUp(input);
-    if (!checked.ok) return checked;
+    if (!checked.ok) return checked; // a bad name, email or password: the reason says what to fix
     const { name, email, password } = checked.value;
+    // Hash before checking the email, so a taken email takes as long to answer as a new one
+    const passwordHash = await hashPassword(password);
     const emailTaken = this.ctx.storage.sql.exec("SELECT 1 FROM users WHERE email = ?", email).toArray().length > 0;
-    if (emailTaken) return { ok: false, reason: "There's already an account with that email. Sign in instead." };
+    if (emailTaken) return { ok: false, reason: SIGN_UP_REFUSED };
     const userId = randomHex(12);
     this.ctx.storage.sql.exec(
       "INSERT INTO users (id, email, name, password, role, created_at) VALUES (?, ?, ?, ?, 'employee', ?)",
       userId,
       email,
       name,
-      await hashPassword(password),
+      passwordHash,
       Date.now(),
     );
     return { ok: true, value: await this.startSession({ userId, name, role: "employee", demo: false }) };
   }
 
-  async signIn(input: unknown): Promise<Result<string>> {
+  /** `ip` is the visitor's address, from the Worker. Failed tries are counted per email and address. */
+  async signIn(input: unknown, ip: string): Promise<Result<string>> {
     this.forgetOldAccounts();
     const body = (input ?? {}) as Record<string, unknown>;
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase().slice(0, 254) : "";
@@ -127,10 +139,14 @@ export class Accounts extends DurableObject<Env> {
     if (!email || !password) return wrongCredentials;
 
     const failedLogins = this.ctx.storage.sql
-      .exec<{ count: number; first_at: number }>("SELECT count, first_at FROM failed_logins WHERE email = ?", email)
+      .exec<{ count: number; first_at: number }>(
+        "SELECT count, first_at FROM login_failures WHERE email = ? AND ip = ?",
+        email,
+        ip,
+      )
       .toArray()[0];
     // Lockout: after MAX_FAILED_LOGINS wrong tries within LOCKOUT_MS of the first one, refuse until the window ends.
-    // This slows down password guessing against one email.
+    // This slows down password guessing against one email from one address.
     if (failedLogins && failedLogins.count >= MAX_FAILED_LOGINS && Date.now() - failedLogins.first_at < LOCKOUT_MS)
       return { ok: false, reason: "Too many attempts. Try again in 15 minutes." };
 
@@ -147,14 +163,15 @@ export class Accounts extends DurableObject<Env> {
       // Start a new count if there is none yet, or the last window has run out
       const startNewWindow = !failedLogins || Date.now() - failedLogins.first_at >= LOCKOUT_MS;
       this.ctx.storage.sql.exec(
-        "INSERT OR REPLACE INTO failed_logins (email, count, first_at) VALUES (?, ?, ?)",
+        "INSERT OR REPLACE INTO login_failures (email, ip, count, first_at) VALUES (?, ?, ?, ?)",
         email,
+        ip,
         startNewWindow ? 1 : failedLogins.count + 1,
         startNewWindow ? Date.now() : failedLogins.first_at,
       );
       return wrongCredentials;
     }
-    this.ctx.storage.sql.exec("DELETE FROM failed_logins WHERE email = ?", email);
+    this.ctx.storage.sql.exec("DELETE FROM login_failures WHERE email = ? AND ip = ?", email, ip);
     return {
       ok: true,
       value: await this.startSession({ userId: user.id, name: user.name, role: user.role, demo: false }),

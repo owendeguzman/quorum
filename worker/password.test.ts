@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSignUp, hashPassword, hashToken, verifyPassword } from "./password";
+import { SIGN_UP_REFUSED, checkSignUp, hashPassword, hashToken, verifyPassword } from "./password";
 
 describe("passwords", () => {
   it("verifies the right password and rejects a wrong one", async () => {
@@ -39,5 +39,11 @@ describe("sign-up checks", () => {
     });
     expect(checkSignUp({ name: "A", email: "a@b.co", password: "short" })).toMatchObject({ ok: false });
     expect(checkSignUp(null)).toMatchObject({ ok: false });
+  });
+});
+
+describe("sign-up refusal", () => {
+  it("doesn't say whether the email already has an account", () => {
+    expect(SIGN_UP_REFUSED).not.toMatch(/already an account|exists|taken/i);
   });
 });
