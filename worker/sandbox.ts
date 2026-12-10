@@ -13,6 +13,8 @@ const SANDBOX_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const MAX_ACTIONS = 300;
 const DEFAULT_SPEED = 10;
 const DEFAULT_HOURLY_COST = 450;
+/** Open screens per sandbox. A few tabs is normal; more than this is a script holding sockets open. */
+const MAX_SOCKETS = 20;
 
 /**
  * One visitor's demo office. It stores only what the visitor did (bookings, check-ins, ...) and the office
@@ -29,7 +31,11 @@ export class Sandbox extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    ctx.storage.sql.exec(`
+    this.createTables();
+  }
+
+  private createTables() {
+    this.ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS actions (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL);
     `);
@@ -63,13 +69,26 @@ export class Sandbox extends DurableObject<Env> {
       .map((row) => JSON.parse(row.json) as StoredAction);
   }
 
-  /** Starts the sandbox on first use, and wipes it once it's a day old. */
-  private ensureFresh() {
+  /**
+   * Starts the sandbox on first use, and wipes it once it's a day old. Each start also sets an alarm for a
+   * day later, so a sandbox nobody comes back to is deleted too, instead of sitting in storage for good.
+   */
+  private async ensureFresh() {
     const createdAt = Number(this.meta("createdAt") ?? 0);
     if (createdAt && Date.now() - createdAt < SANDBOX_LIFETIME_MS) return;
+    const now = Date.now();
     this.ctx.storage.sql.exec("DELETE FROM actions");
-    this.setMeta("createdAt", String(Date.now()));
+    this.setMeta("createdAt", String(now));
     this.setMeta("clock", JSON.stringify(this.freshClock()));
+    await this.ctx.storage.setAlarm(now + SANDBOX_LIFETIME_MS);
+  }
+
+  /** A day after the sandbox started: delete everything it stored. A later visit starts a fresh one. */
+  async alarm() {
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    // deleteAll drops the tables too. Recreate them in case this instance is still in memory and gets a visit
+    this.createTables();
   }
 
   private snapshot(): ServerMessage {
@@ -90,7 +109,7 @@ export class Sandbox extends DurableObject<Env> {
   // ---------- called by the Worker ----------
 
   async state(): Promise<ServerMessage> {
-    this.ensureFresh();
+    await this.ensureFresh();
     return this.snapshot();
   }
 
@@ -101,7 +120,7 @@ export class Sandbox extends DurableObject<Env> {
   }
 
   async stats(period: Period): Promise<FacilitiesStats & { hourlyCost: number }> {
-    this.ensureFresh();
+    await this.ensureFresh();
     const { officeTime, bookings } = this.present();
     return { ...facilitiesStats(bookings, officeTime, period), hourlyCost: this.hourlyCost() };
   }
@@ -115,7 +134,7 @@ export class Sandbox extends DurableObject<Env> {
     name: string,
     includeTeam: boolean,
   ): Promise<{ me: PersonalHealth; standIn: boolean; team: TeamHealth | null }> {
-    this.ensureFresh();
+    await this.ensureFresh();
     const { officeTime, bookings } = this.present();
     const person = PEOPLE.find((officePerson) => officePerson.name === name) ?? YOU;
     const hourlyCostKr = this.hourlyCost();
@@ -140,7 +159,7 @@ export class Sandbox extends DurableObject<Env> {
 
   /** Does an action, checked against the rules. `by` is the signed-in person's name, kept on bookings. */
   async act(action: Action, by: string): Promise<Check> {
-    this.ensureFresh();
+    await this.ensureFresh();
     const actions = this.actions();
     if (actions.length >= MAX_ACTIONS)
       return { ok: false, reason: "This demo office is full. Reset it to start again." };
@@ -164,7 +183,7 @@ export class Sandbox extends DurableObject<Env> {
 
   async setSpeed(speed: number): Promise<Check> {
     if (!(SPEEDS as readonly number[]).includes(speed)) return { ok: false, reason: "Unknown speed." };
-    this.ensureFresh();
+    await this.ensureFresh();
     // Re-anchors the clock at the current office time, so changing speed doesn't make time jump
     const clock = withSpeed(this.clock(), speed, Date.now());
     this.setMeta("clock", JSON.stringify(clock));
@@ -175,14 +194,16 @@ export class Sandbox extends DurableObject<Env> {
   async reset(): Promise<void> {
     // Marking it as never created makes ensureFresh wipe it right away
     this.setMeta("createdAt", "0");
-    this.ensureFresh();
+    await this.ensureFresh();
     this.broadcast(this.snapshot());
   }
 
   /** Opens a live connection for a screen; it gets the full state straight away, then every change. */
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
-    this.ensureFresh();
+    if (this.ctx.getWebSockets().length >= MAX_SOCKETS)
+      return new Response("Too many open screens for this sandbox", { status: 429 });
+    await this.ensureFresh();
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     server.send(JSON.stringify(this.snapshot()));
