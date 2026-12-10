@@ -125,6 +125,9 @@ export function SignInPage({ auth }: { auth: SessionApi }) {
               deleted after 30 days. Any address works.
             </p>
           )}
+          <a className="small-print" href="/privacy">
+            Privacy
+          </a>
         </form>
       </section>
     </main>
